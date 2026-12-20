@@ -8,6 +8,7 @@ import '../models/connection.dart';
 import 'credential_store.dart';
 import 'easytier_native.dart';
 import 'easytier_node.dart';
+import 'easytier_keepalive.dart';
 import 'easytier_settings.dart';
 import 'tls_client_factory.dart';
 
@@ -138,6 +139,9 @@ final class EasytierRuntime extends ChangeNotifier with WidgetsBindingObserver {
       await service.close();
     }
     final result = await service.start(connection);
+    if (result.isRunning) {
+      unawaited(EasytierKeepAlive.start(connection.host));
+    }
     _syncWatchdog();
     notifyListeners();
     return result;
@@ -157,6 +161,7 @@ final class EasytierRuntime extends ChangeNotifier with WidgetsBindingObserver {
     final service = _service;
     if (service != null && service.ownsConnection(connectionId)) {
       await service.close();
+      unawaited(EasytierKeepAlive.stop());
       _syncWatchdog();
       notifyListeners();
     }
@@ -166,6 +171,7 @@ final class EasytierRuntime extends ChangeNotifier with WidgetsBindingObserver {
     final service = _service;
     if (service != null && affectedIds.contains(service.activeConnectionId)) {
       await service.close();
+      unawaited(EasytierKeepAlive.stop());
       _syncWatchdog();
       notifyListeners();
     }

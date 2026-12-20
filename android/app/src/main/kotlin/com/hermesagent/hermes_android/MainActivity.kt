@@ -17,6 +17,7 @@ class MainActivity : FlutterActivity() {
     private val shareChannelName = "com.hermesagent.hermes_android/share"
     private val launchChannelName = "com.hermesagent.hermes_android/launch"
     private val keepAliveChannelName = "com.hermesagent.hermes_android/keepalive"
+    private val easytierKeepAliveChannelName = "com.hermesagent.ares/easytier_keepalive"
     private val recordingScreenOwners = mutableSetOf<String>()
     // Keep-awake (Settings → Keep screen on): owners on com.hermesagent.ares/power.
     private val keepAwakeOwners = mutableSetOf<String>()
@@ -231,6 +232,30 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, easytierKeepAliveChannelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "start" -> {
+                        val label = call.argument<String>("label")
+                        val intent = Intent(this@MainActivity, EasytierKeepAliveService::class.java)
+                            .putExtra("label", label)
+                        // A background restart can be refused on Android 12+.
+                        val started = runCatching {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                startForegroundService(intent)
+                            } else {
+                                startService(intent)
+                            }
+                        }.isSuccess
+                        result.success(started)
+                    }
+                    "stop" -> {
+                        stopService(Intent(this@MainActivity, EasytierKeepAliveService::class.java))
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
     }
 
     override fun onResume() {

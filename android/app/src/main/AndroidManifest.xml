@@ -9,6 +9,7 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- Phone use (opt-in; docs/ng-phone-use.md). Read-only provider permissions are
@@ -111,6 +112,17 @@
              ConnectionKeepAliveService.kt). Started from Dart only while an
              unresolved user-visible turn needs the socket; never for idle
              connections. -->
+        <!-- Keeps the process alive while the embedded EasyTier node is
+             running so lock screen / backgrounding does not drop the tunnel
+             (see EasytierKeepAliveService.kt). Started from Dart with the node. -->
+        <service
+            android:name=".EasytierKeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the embedded EasyTier VPN node connected while the app is backgrounded or the screen is locked" />
+        </service>
         <service
             android:name=".ConnectionKeepAliveService"
             android:exported="false"
