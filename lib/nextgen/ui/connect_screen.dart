@@ -16,6 +16,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/l10n/l10n.dart';
 import '../../core/services/tailnet_onboarding.dart';
+import '../../core/services/easytier_runtime.dart';
 import '../../core/services/tailnet_runtime.dart';
 import '../../core/services/tailnet_settings.dart';
 import 'tailnet_setup_form.dart';
@@ -152,7 +153,8 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
       return lease.createClient(certificate);
     }
     final existing = widget.existing;
-    if (existing != null && existing.tailnetEnabled) {
+    if (existing != null &&
+        (existing.tailnetEnabled || existing.easytierEnabled)) {
       return TailnetRuntime.factoryForConnection(
         existing,
       ).createRestClient(certificate);
@@ -405,6 +407,16 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
         final native = await service.start(existing);
         if (!_current(operation)) return;
         if (!native.isRunning) throw StateError('Saved Tailscale node stopped');
+      } else if (existing != null && existing.easytierEnabled) {
+        final service = EasytierRuntime.instance.service;
+        if (service == null ||
+            url.host != existing.host ||
+            url.port != existing.port) {
+          throw StateError('Saved EasyTier gateway changed');
+        }
+        final native = await service.start(existing);
+        if (!_current(operation)) return;
+        if (!native.isRunning) throw StateError('Saved EasyTier node stopped');
       }
       result = await GatewayProbe(clientFactory: _gatewayClient).probe(
         url,
@@ -733,7 +745,10 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
   }
 
   Future<void> _browserSignIn() async {
-    if (_signingIn || _showTailnet || widget.existing?.tailnetEnabled == true) {
+    if (_signingIn ||
+        _showTailnet ||
+        widget.existing?.tailnetEnabled == true ||
+        widget.existing?.easytierEnabled == true) {
       return;
     }
     final operation = _operation;
@@ -1562,7 +1577,9 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
     final url = _url!;
     final password = status.supportsPasswordLogin;
     final usingTailnet =
-        _showTailnet || widget.existing?.tailnetEnabled == true;
+        _showTailnet ||
+        widget.existing?.tailnetEnabled == true ||
+        widget.existing?.easytierEnabled == true;
     final browser = status.supportsNativeSignIn && !usingTailnet;
     final detail =
         usingTailnet &&

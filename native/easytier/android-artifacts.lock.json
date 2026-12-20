@@ -1,0 +1,16 @@
+{
+  "libraries": {
+    "arm64-v8a": {
+      "sha256": "a8d462dd800850c5c61e59f73d11821a79322c89dbc4cd852b1b6cd8e0648c40",
+      "bytes": 18237864
+    },
+    "armeabi-v7a": {
+      "sha256": "3a9cf13d87a83aaf3983c6c5459b3f16cbbbb7af26e4a5951c9a9de82d2fc9fa",
+      "bytes": 16491828
+    },
+    "x86_64": {
+      "sha256": "61f1992af0b9226ed51d2f7f93a00b372d79d23360957dda6a4311e7048c392a",
+      "bytes": 18809352
+    }
+  }
+}

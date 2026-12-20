@@ -173,3 +173,6 @@ msix_config:
   install_certificate: false
   output_path: build/windows/msix
   output_name: Ares-windows-x64
+
+dependency_overrides:
+  shared_preferences_android: 2.4.23

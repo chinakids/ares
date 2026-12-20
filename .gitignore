@@ -1,5 +1,6 @@
 # Miscellaneous
 /native/tailscale/build/
+/native/easytier/build/
 /.go-toolchain/
 *.class
 *.log

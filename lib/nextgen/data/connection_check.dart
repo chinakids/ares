@@ -89,7 +89,8 @@ Future<ConnectionReport> runConnectionCheck(
     // a stopped node fails closed instead of probing the system network.
     probe =
         await GatewayProbe(
-          clientFactory: connection.tailnetEnabled
+          clientFactory:
+              connection.tailnetEnabled || connection.easytierEnabled
               ? TailnetRuntime.factoryForConnection(connection).createRestClient
               : null,
         ).probe(

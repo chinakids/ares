@@ -14,6 +14,7 @@ import 'core/desktop/quick_entry.dart' show quickEntryMarker;
 import 'core/desktop/quick_entry_window.dart';
 import 'core/free_models/free_models_monitor_service.dart' as free_models_bg;
 import 'core/services/android_user_ca_store.dart';
+import 'core/services/easytier_runtime.dart';
 import 'core/services/tailnet_runtime.dart';
 import 'core/l10n/l10n.dart';
 import 'core/l10n/service_strings.dart';
@@ -187,6 +188,7 @@ class _StartupAppState extends State<StartupApp> {
               connections,
               selectedConnectionId: selectedId,
             );
+            await EasytierRuntime.instance.initialize(connections);
           } catch (_) {
             // Home reports the real activation failure. A control-plane or
             // native failure must never reset otherwise healthy saved accounts.

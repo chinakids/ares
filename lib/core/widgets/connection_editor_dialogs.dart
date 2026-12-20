@@ -12,6 +12,7 @@ import '../services/connection_manager.dart';
 import '../services/gateway_headers.dart';
 import '../theme/hermes_theme.dart';
 import 'tailnet_connection_card.dart';
+import 'easytier_connection_card.dart';
 
 String localizedApiHealthMessage(
   AppLocalizations l10n,
@@ -1443,12 +1444,16 @@ class _LegacyConnectionEditorDialogState
                 autocorrect: false,
               ),
             ],
-            if (widget.initialConnection case final tailnetConnection?)
+            if (widget.initialConnection case final tailnetConnection?) ...[
               TailnetConnectionCard(
                 connection: tailnetConnection,
                 connectionManager: widget.connManager,
-              )
-            else
+              ),
+              EasytierConnectionCard(
+                connection: tailnetConnection,
+                connectionManager: widget.connManager,
+              ),
+            ] else
               Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: Text(

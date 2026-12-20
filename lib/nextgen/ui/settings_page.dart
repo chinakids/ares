@@ -30,7 +30,9 @@ import '../../core/widgets/server_profile_sheet.dart';
 import '../data/connection_check.dart';
 import '../../core/widgets/gateway_wake_controls.dart';
 import '../../core/services/tailnet_runtime.dart';
+import '../../core/services/easytier_runtime.dart';
 import '../../core/widgets/tailnet_connection_card.dart';
+import '../../core/widgets/easytier_connection_card.dart';
 import '../../core/widgets/voice_live_controls.dart';
 import '../nextgen_preferences.dart';
 import '../theme/nextgen_theme.dart';
@@ -167,6 +169,7 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
       listenable: Listenable.merge([
         NextGenLook.instance,
         TailnetRuntime.instance,
+        EasytierRuntime.instance,
       ]),
       builder: (context, _) {
         final c = NgColors.of(context);
@@ -175,6 +178,10 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
         // Do not mount credential-reading controls until the bridge is ready.
         final tailnetAvailable = TailnetRuntime.instance.nativeSupportPresent;
         final canManageTailnet = tailnetAvailable || conn.tailnetEnabled;
+        final easytierAvailable =
+            EasytierRuntime.instance.nativeSupportPresent;
+        final canManageEasytier =
+            easytierAvailable || conn.easytierEnabled;
         final brightness = Theme.of(context).brightness;
         return SettingsScreen(
           connection: conn,
@@ -933,6 +940,45 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                             const SizedBox(height: 8),
                             Text(
                               ngL.tailnet_unavailable,
+                              style: NgType.body.copyWith(color: c.text2),
+                            ),
+                          ],
+                        ),
+                      ),
+              ),
+            if (!conn.isLocalDevice)
+              SettingsItem(
+                id: 'ng.easytier',
+                category: SettingsCategory.connections,
+                title: (l) => l.easytier_title,
+                summary: (l) => easytierAvailable
+                    ? l.easytier_subtitle
+                    : l.easytier_unavailable,
+                showSummaryInSearch: true,
+                terms: (l) =>
+                    'EasyTier Pro easytier VPN ${l.easytier_title} ${l.easytier_subtitle}',
+                builder: (_) => canManageEasytier
+                    ? NgCard(
+                        key: const ValueKey('ng-settings-easytier-card'),
+                        child: EasytierConnectionCard(
+                          key: ValueKey('ng-settings-easytier-${conn.id}'),
+                          connection: conn,
+                          connectionManager: scope.connManager,
+                          onConnectionChanged: (_) => unawaited(scope.reload()),
+                        ),
+                      )
+                    : NgCard(
+                        key: const ValueKey('ng-settings-easytier-unavailable'),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              ngL.easytier_title,
+                              style: NgType.heading.copyWith(color: c.text),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              ngL.easytier_unavailable,
                               style: NgType.body.copyWith(color: c.text2),
                             ),
                           ],

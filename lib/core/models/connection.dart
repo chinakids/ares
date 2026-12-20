@@ -81,6 +81,11 @@ class SavedConnection {
   /// remain in secure storage; backups deliberately restore this as false.
   final bool tailnetEnabled;
 
+  /// Non-secret on-device opt-in marker for the embedded EasyTier node.
+  /// Detailed settings and the network secret remain in secure storage;
+  /// backups deliberately restore this as false.
+  final bool easytierEnabled;
+
   /// Operator-supplied, per-connection HTTP headers passed through to the
   /// gateway after validation. These never cross the plaintext
   /// [toMap] boundary; they are held in the platform secure store.
@@ -125,6 +130,7 @@ class SavedConnection {
     this.fleetKind,
     this.fleetReconnect = false,
     this.tailnetEnabled = false,
+    this.easytierEnabled = false,
     this.customHeaders = const <String, String>{},
     this.deploymentToken,
   }) : _snapshotEpoch = ConnectionMutationBarrier.capture(id);
@@ -151,6 +157,7 @@ class SavedConnection {
     this.fleetKind,
     this.fleetReconnect = false,
     this.tailnetEnabled = false,
+    this.easytierEnabled = false,
     this.customHeaders = const <String, String>{},
     this.deploymentToken,
   });
@@ -287,6 +294,7 @@ class SavedConnection {
     }
     if (fleetReconnect) m['fleet_reconnect'] = true;
     if (tailnetEnabled) m['tailnet_enabled'] = true;
+    if (easytierEnabled) m['easytier_enabled'] = true;
     return m;
   }
 
@@ -324,6 +332,7 @@ class SavedConnection {
       fleetKind: nonEmpty(map['fleet_kind']),
       fleetReconnect: map['fleet_reconnect'] == true,
       tailnetEnabled: map['tailnet_enabled'] == true,
+      easytierEnabled: map['easytier_enabled'] == true,
     );
   }
 
@@ -333,6 +342,7 @@ class SavedConnection {
   SavedConnection copyWith({
     bool? fleetReconnect,
     bool? tailnetEnabled,
+    bool? easytierEnabled,
     String? label,
     String? host,
     int? port,
@@ -400,6 +410,7 @@ class SavedConnection {
       fleetKind: fleetKind,
       fleetReconnect: fleetReconnect ?? this.fleetReconnect,
       tailnetEnabled: tailnetEnabled ?? this.tailnetEnabled,
+      easytierEnabled: easytierEnabled ?? this.easytierEnabled,
       customHeaders: clearCustomHeaders
           ? const <String, String>{}
           : (customHeaders ?? this.customHeaders),

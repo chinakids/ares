@@ -33,6 +33,8 @@ import 'gateway_headers.dart';
 import 'server_profile_switcher.dart';
 import 'tailnet_runtime.dart';
 import 'tailnet_settings.dart';
+import 'easytier_runtime.dart';
+import 'easytier_settings.dart';
 
 // Re-export for convenience
 export '../models/connection.dart';
@@ -194,6 +196,9 @@ class ConnectionManager {
   final bool _nativePushSupported;
   final ClientCertificateFileStore _certificateFiles;
   late final TailnetSettingsStore _tailnetSettings = TailnetSettingsStore(
+    _credentialStore,
+  );
+  late final EasytierSettingsStore _easytierSettings = EasytierSettingsStore(
     _credentialStore,
   );
   List<String>? _cachedRawList;
@@ -543,6 +548,59 @@ class ConnectionManager {
   Future<TailnetStoredSettings> readTailnetSettings(String connectionId) =>
       _tailnetSettings.read(connectionId);
 
+  Future<EasytierStoredSettings> readEasytierSettings(String connectionId) =>
+      _easytierSettings.read(connectionId);
+
+  /// Persists embedded EasyTier settings and the non-secret opt-in marker in
+  /// one serialized transaction with rollback on storage failure.
+  Future<SavedConnection> updateEasytierConfiguration(
+    String connectionId,
+    EasytierConnectionSettings settings,
+  ) async {
+    await _withSavedListTransaction([connectionId], () async {
+      final list = _connectionsFromMaps(_readConnectionMaps());
+      final index = list.indexWhere(
+        (connection) => connection.id == connectionId,
+      );
+      if (index < 0) throw StateError('Connection not found');
+      final previous = list[index];
+      if (settings.enabled) {
+        final reason = EasytierRuntime.unsupportedReason(previous);
+        if (reason != null) throw StateError(reason);
+        if (!EasytierRuntime.instance.nativeSupportPresent) {
+          throw StateError('Embedded EasyTier native support is unavailable');
+        }
+      }
+      final previousRaw = await _easytierSettings.snapshotForRestore(
+        connectionId,
+      );
+      final previousMetadata = prefs.getStringList(_key);
+      list[index] = previous.copyWith(easytierEnabled: settings.enabled);
+      await _withConnectionMutation([connectionId], () async {
+        try {
+          await _easytierSettings.write(connectionId, settings);
+          await _saveAll(list);
+        } catch (_) {
+          var restored = true;
+          try {
+            await _easytierSettings.restoreSnapshot(connectionId, previousRaw);
+            await _restoreMetadata(previousMetadata);
+          } catch (_) {
+            restored = false;
+          }
+          throw CredentialStorageException(
+            restored
+                ? 'Embedded EasyTier settings could not be saved safely.'
+                : 'Embedded EasyTier settings failed and rollback was incomplete.',
+          );
+        }
+      });
+    });
+    return getConnections().singleWhere(
+      (connection) => connection.id == connectionId,
+    );
+  }
+
   Future<SavedConnection> updateTailnetConfiguration(
     String connectionId,
     TailnetConnectionSettings settings, {
@@ -614,7 +672,11 @@ class ConnectionManager {
     final ordered = [
       for (final c in incoming)
         if (!c.isLocalDevice && c.id != localDeviceConnectionId)
-          c.copyWith(fleetReconnect: false, tailnetEnabled: false),
+          c.copyWith(
+            fleetReconnect: false,
+            tailnetEnabled: false,
+            easytierEnabled: false,
+          ),
     ];
     return _withSavedListTransaction(ordered.map((c) => c.id), () async {
       final current = await _loadConnectionsWithSecrets();
@@ -1437,6 +1499,7 @@ class ConnectionManager {
         fleetKind: c.fleetKind,
         fleetReconnect: c.fleetReconnect,
         tailnetEnabled: c.tailnetEnabled,
+        easytierEnabled: c.easytierEnabled,
         customHeaders: c.customHeaders,
         deploymentToken: c.deploymentToken,
       );
@@ -1918,7 +1981,7 @@ class ApiClient {
   /// null (the default non-pooling client). Editors that probe a changed
   /// key or prefix use it so the probe takes the same route as real calls.
   static http.Client? transportFor(SavedConnection connection) =>
-      connection.tailnetEnabled
+      connection.tailnetEnabled || connection.easytierEnabled
       ? TailnetRuntime.factoryForConnection(
           connection,
         ).createRestClient(connection.clientCertificate)

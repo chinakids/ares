@@ -29,6 +29,7 @@ import '../core/services/notification_prefs.dart';
 import '../core/services/provider_oauth_flow_store.dart';
 import '../core/services/server_profile_switcher.dart';
 import '../core/services/tailnet_runtime.dart';
+import '../core/services/easytier_runtime.dart';
 import '../core/services/turn_notification_service.dart';
 import '../core/utils/platform_capabilities.dart';
 import '../core/widgets/server_profile_sheet.dart';
@@ -657,7 +658,7 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
         }
       }
     }
-    if (activeTarget.tailnetEnabled) {
+    if (_usesEmbeddedNetwork(activeTarget)) {
       final started = await _startTailnet(activeTarget, reloadGeneration);
       if (!started) return;
     } else if (mounted && reloadGeneration == _reloadGeneration) {
@@ -996,18 +997,23 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
     if (stored != null) gw.postedReplySessionIds.add(stored);
   }
 
+  /// Embedded Tailscale and embedded EasyTier share the same host-only
+  /// transport contract: the node must be running before the gateway opens.
+  static bool _usesEmbeddedNetwork(SavedConnection connection) =>
+      connection.tailnetEnabled || connection.easytierEnabled;
+
   Future<bool> _startTailnet(SavedConnection connection, int generation) async {
-    if (!connection.tailnetEnabled) return true;
+    if (!_usesEmbeddedNetwork(connection)) return true;
     if (!mounted || generation != _reloadGeneration) return false;
     final current = _gateway;
     final revokeCurrent =
         current != null &&
         current.connection.id == connection.id &&
-        !current.connection.tailnetEnabled;
+        !_usesEmbeddedNetwork(current.connection);
     final revokeRetained = _retained.values.any(
       (entry) =>
           entry.gateway.connection.id == connection.id &&
-          !entry.gateway.connection.tailnetEnabled,
+          !_usesEmbeddedNetwork(entry.gateway.connection),
     );
     if (revokeRetained) _revokeRetainedFor(connection.id);
     if (revokeCurrent) {
@@ -1024,7 +1030,11 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
     }
     if (revokeCurrent) _syncNextGenTurnActive();
     try {
-      await TailnetRuntime.instance.ensureStarted(connection);
+      if (connection.easytierEnabled) {
+        await EasytierRuntime.instance.ensureStarted(connection);
+      } else {
+        await TailnetRuntime.instance.ensureStarted(connection);
+      }
     } catch (error) {
       if (mounted && generation == _reloadGeneration) {
         setState(() {
@@ -1102,7 +1112,7 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
         _tailnetRecovery = null;
         _tailnetRecoveryError = null;
       });
-      if (pick != null && pick.tailnetEnabled) {
+      if (pick != null && _usesEmbeddedNetwork(pick)) {
         final started = await _startTailnet(pick, generation);
         if (!started) return;
       }
@@ -1298,7 +1308,8 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
       a.dashboardUsername == b.dashboardUsername &&
       a.dashboardPassword == b.dashboardPassword &&
       a.signInMethod == b.signInMethod &&
-      a.tailnetEnabled == b.tailnetEnabled;
+      a.tailnetEnabled == b.tailnetEnabled &&
+      a.easytierEnabled == b.easytierEnabled;
 
   static bool _sameAccess(SavedConnection a, SavedConnection b) =>
       _sameServerAccessIgnoringProfile(a, b) &&
@@ -1310,7 +1321,7 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
     final target = _connections?.where((c) => c.id == id).firstOrNull;
     if (target == null) return;
     final generation = ++_reloadGeneration;
-    if (target.tailnetEnabled) {
+    if (_usesEmbeddedNetwork(target)) {
       final started = await _startTailnet(target, generation);
       if (!started || !mounted || generation != _reloadGeneration) return;
     } else if (mounted && generation == _reloadGeneration) {

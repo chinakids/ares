@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import '../models/connection.dart';
 import 'credential_store.dart';
+import 'easytier_runtime.dart';
 import 'tailnet_native.dart';
 import 'tailnet_node.dart';
 import 'tailnet_settings.dart';
@@ -35,6 +36,11 @@ final class TailnetRuntime extends ChangeNotifier with WidgetsBindingObserver {
       _service?.status ?? const TailnetNodeStatus(state: 'unavailable');
 
   static TlsClientFactory factoryForConnection(SavedConnection connection) {
+    // Embedded EasyTier shares the same host-only transport boundary; callers
+    // keep asking this single entry point for the active connection's factory.
+    if (connection.easytierEnabled) {
+      return EasytierRuntime.factoryForConnection(connection);
+    }
     if (!connection.tailnetEnabled) return const TlsClientFactory();
     final service = instance._service;
     if (!instance._available || service == null) {

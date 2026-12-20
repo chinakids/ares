@@ -51,6 +51,15 @@ val embeddedTailscaleDart = dartDefines.none { it.startsWith("ARES_EMBEDDED_TAIL
 require(embeddedTailscale == embeddedTailscaleDart) {
     "ARES_EMBEDDED_TAILSCALE environment and Dart define must agree (both default true)"
 }
+val embeddedEasytierEnvironment = providers.environmentVariable("ARES_EMBEDDED_EASYTIER").orNull
+require(embeddedEasytierEnvironment in setOf(null, "false", "true")) {
+    "ARES_EMBEDDED_EASYTIER must be true or false"
+}
+val embeddedEasytier = embeddedEasytierEnvironment != "false"
+val embeddedEasytierDart = dartDefines.none { it.startsWith("ARES_EMBEDDED_EASYTIER=") } || dartFlag("ARES_EMBEDDED_EASYTIER")
+require(embeddedEasytier == embeddedEasytierDart) {
+    "ARES_EMBEDDED_EASYTIER environment and Dart define must agree (both default true)"
+}
 val githubUpgrade = providers.environmentVariable("ARES_GITHUB_UPGRADE").orNull == "true"
 require(!githubUpgrade || localRuntime) {
     "ARES_GITHUB_UPGRADE is only for the on-phone Hermes build that replaces the GitHub app"
@@ -260,8 +269,44 @@ val verifyEmbeddedTailscalePackaging = tasks.register("verifyEmbeddedTailscalePa
 if (embeddedTailscale) {
     android.sourceSets.getByName("main").jniLibs.srcDir(embeddedTailscaleNativeDir)
 }
+val embeddedEasytierAbis = if (localRuntime) {
+    listOf("arm64-v8a")
+} else {
+    listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+}
+val embeddedEasytierNativeDir = rootProject.projectDir.parentFile
+    .resolve("native/easytier/build/android")
+val prepareEmbeddedEasytier = tasks.register<Exec>("prepareEmbeddedEasytier") {
+    onlyIf { embeddedEasytier }
+    workingDir(rootProject.projectDir.parentFile)
+    val sdk = android.sdkDirectory
+    commandLine("python3", "tools/prepare_easytier_android.py", "--ndk", sdk.resolve("ndk/28.2.13676358").absolutePath)
+    outputs.upToDateWhen { false }
+}
+val verifyEmbeddedEasytierPackaging = tasks.register("verifyEmbeddedEasytierPackaging") {
+    dependsOn(prepareEmbeddedEasytier)
+    doLast {
+        val packaged = android.sourceSets.getByName("main").jniLibs.srcDirs
+            .any { it.absoluteFile == embeddedEasytierNativeDir.absoluteFile }
+        require(packaged == embeddedEasytier) {
+            "Embedded EasyTier source-set inclusion does not match its build flag"
+        }
+        if (embeddedEasytier) {
+            for (abi in embeddedEasytierAbis) {
+                val library = File(embeddedEasytierNativeDir, "$abi/libares_easytier.so")
+                require(library.isFile && library.length() > 0) {
+                    "Missing generated $abi EasyTier library: $library"
+                }
+            }
+        }
+    }
+}
+if (embeddedEasytier) {
+    android.sourceSets.getByName("main").jniLibs.srcDir(embeddedEasytierNativeDir)
+}
 tasks.matching { it.name == "preBuild" }.configureEach {
     dependsOn(verifyEmbeddedTailscalePackaging)
+    dependsOn(verifyEmbeddedEasytierPackaging)
 }
 
 // No profile fallback, signed preview, or debug build with the production package.
