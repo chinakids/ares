@@ -95,7 +95,6 @@ import '../../core/models/turn_changed_files.dart';
 import '../../core/controllers/voice_composer_controller.dart';
 import '../../core/services/android_voice_composer_adapter.dart';
 import '../../core/services/streaming_stt_voice_adapter.dart';
-import '../../core/services/relay_stt_voice_adapter.dart';
 import '../../core/services/auto_speak_replies.dart';
 import '../../core/services/client_direct_voice.dart';
 import '../../core/services/client_direct_voice_speaker.dart';
@@ -874,12 +873,7 @@ class _NgChatViewState extends State<NgChatView>
           StreamingSttVoiceComposerAdapter(
             fallback:
                 widget.fallbackVoiceComposerAdapter ??
-                (!kIsWeb && defaultTargetPlatform == TargetPlatform.android
-                    ? RelaySttVoiceComposerAdapter(
-                        transcribe: (dataUrl) => chat.gateway.audioTransport
-                            .transcribeRecording(dataUrl),
-                      )
-                    : createVoiceComposerAdapter()),
+                createVoiceComposerAdapter(),
             transportProvider: () => chat.gateway.audioTransport,
             pcmSource: widget.pcmMicSource ?? const RecordPcmMicSource(),
             onStreamingChanged: (active) {

@@ -643,38 +643,6 @@ class GatewayAudioTransport {
     }
   }
 
-  /// Relay transcription for dictation when no streaming STT is available
-  /// (`POST /api/audio/transcribe`; `hermes_cli/web_routers/audio.py:90`).
-  ///
-  /// Returns the transcript (possibly empty for silence); throws on HTTP or
-  /// payload failures so the caller can show the reason.
-  Future<String> transcribeRecording(String dataUrl) async {
-    if (!_isCurrent) {
-      throw StateError('Audio transport is no longer current');
-    }
-    final response = await dashboard.apiRequest(
-      'POST',
-      'audio/transcribe',
-      body: <String, dynamic>{
-        'data_url': dataUrl,
-        'mime_type': 'audio/mp4',
-      },
-      queryParameters: _profileQuery,
-      timeout: const Duration(minutes: 3),
-    );
-    if (response.statusCode != 200) {
-      throw StateError(
-        'Transcription failed (HTTP ${response.statusCode}): '
-        '${response.body}',
-      );
-    }
-    final decoded = jsonDecode(response.body);
-    if (decoded is! Map) {
-      throw StateError('Invalid transcription response');
-    }
-    return (decoded['transcript'] as String?)?.trim() ?? '';
-  }
-
   /// Best-effort STT engine warm-up / release (`POST /api/audio/stt-lease`).
   ///
   /// Contract: `hermes_cli/web_routers/audio.py:492-525`,
