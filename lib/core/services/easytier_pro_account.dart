@@ -500,18 +500,7 @@ final class EasytierProLoginController extends ChangeNotifier
         if (DateTime.now().isAfter(deadline)) {
           throw const EasytierProException('expired_token');
         }
-        try {
-          token = await _client.pollToken(login.deviceCode);
-        } on EasytierProException catch (e) {
-          if (e.code == 'expired_token' &&
-              DateTime.now().isBefore(
-                deadline.subtract(const Duration(seconds: 60)),
-              )) {
-            // Local clock skew only: keep polling until the grace ends.
-            continue;
-          }
-          rethrow;
-        }
+        token = await _client.pollToken(login.deviceCode);
       }
       if (token == null) {
         busy = false;
