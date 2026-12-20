@@ -21,6 +21,8 @@ final class EasytierRuntime extends ChangeNotifier with WidgetsBindingObserver {
   bool _available = false;
   bool _initialized = false;
   Future<void> _lifecycleTail = Future<void>.value();
+  Timer? _watchdog;
+  bool _watchdogTickBusy = false;
 
   bool get initialized => _initialized;
   bool get nativeSupportPresent => _available;
@@ -113,6 +115,8 @@ final class EasytierRuntime extends ChangeNotifier with WidgetsBindingObserver {
   @visibleForTesting
   void resetForTesting() {
     WidgetsBinding.instance.removeObserver(this);
+    _watchdog?.cancel();
+    _watchdog = null;
     _service = null;
     _available = false;
     _initialized = false;
@@ -134,6 +138,7 @@ final class EasytierRuntime extends ChangeNotifier with WidgetsBindingObserver {
       await service.close();
     }
     final result = await service.start(connection);
+    _syncWatchdog();
     notifyListeners();
     return result;
   }
@@ -152,6 +157,7 @@ final class EasytierRuntime extends ChangeNotifier with WidgetsBindingObserver {
     final service = _service;
     if (service != null && service.ownsConnection(connectionId)) {
       await service.close();
+      _syncWatchdog();
       notifyListeners();
     }
   }
@@ -160,7 +166,47 @@ final class EasytierRuntime extends ChangeNotifier with WidgetsBindingObserver {
     final service = _service;
     if (service != null && affectedIds.contains(service.activeConnectionId)) {
       await service.close();
+      _syncWatchdog();
       notifyListeners();
+    }
+  }
+
+  /// Foreground watchdog: a stopped or failed embedded node is restarted from
+  /// its saved settings (same machine ID, no new registration).
+  void _syncWatchdog() {
+    final service = _service;
+    final active =
+        _available && service != null && service.activeConnectionId != null;
+    if (active && _watchdog == null) {
+      _watchdog = Timer.periodic(
+        const Duration(seconds: 12),
+        (_) => unawaited(_watchdogTick()),
+      );
+    } else if (!active && _watchdog != null) {
+      _watchdog!.cancel();
+      _watchdog = null;
+    }
+  }
+
+  Future<void> _watchdogTick() async {
+    final service = _service;
+    if (_watchdogTickBusy ||
+        service == null ||
+        service.activeConnectionId == null ||
+        service.lifecycleBusy) {
+      return;
+    }
+    _watchdogTickBusy = true;
+    try {
+      final current = await service.refreshStatus();
+      if (!current.isRunning) {
+        await service.recoverAfterResume();
+        notifyListeners();
+      }
+    } catch (_) {
+      // A transient native status failure is retried on the next tick.
+    } finally {
+      _watchdogTickBusy = false;
     }
   }
 
@@ -171,6 +217,7 @@ final class EasytierRuntime extends ChangeNotifier with WidgetsBindingObserver {
           .then((_) async {
             final service = _service;
             if (service != null) await service.recoverAfterResume();
+            _syncWatchdog();
             notifyListeners();
           })
           .catchError((Object _) {});

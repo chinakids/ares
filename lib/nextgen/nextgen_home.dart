@@ -33,7 +33,9 @@ import '../core/services/easytier_runtime.dart';
 import '../core/services/turn_notification_service.dart';
 import '../core/utils/platform_capabilities.dart';
 import '../core/widgets/server_profile_sheet.dart';
+import '../core/l10n/l10n.dart';
 import '../core/widgets/tailnet_connection_card.dart';
+import '../core/widgets/easytier_connection_card.dart';
 import '../core/workspace/profile_presentation_store.dart';
 import 'data/chat_controller.dart';
 import 'data/local_background_controller.dart';
@@ -1039,7 +1041,11 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
       if (mounted && generation == _reloadGeneration) {
         setState(() {
           _tailnetRecovery = connection;
-          _tailnetRecoveryError = '$error';
+          _tailnetRecoveryError = connection.easytierEnabled
+              ? ('$error'.contains('start_timeout')
+                    ? ngL.easytier_config_server_failed
+                    : ngL.easytier_operation_failed)
+              : '$error';
         });
       }
       return false;
@@ -1626,12 +1632,20 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
                           key: const ValueKey('ng-tailnet-recovery-error'),
                           style: NgType.bodySmall.copyWith(color: c.danger),
                         ),
-                      TailnetConnectionCard(
-                        key: ValueKey('ng-tailnet-card-${connection.id}'),
-                        connection: connection,
-                        connectionManager: _manager,
-                        onConnectionChanged: _tailnetConnectionChanged,
-                      ),
+                      if (connection.easytierEnabled)
+                        EasytierConnectionCard(
+                          key: ValueKey('ng-easytier-card-${connection.id}'),
+                          connection: connection,
+                          connectionManager: _manager,
+                          onConnectionChanged: _tailnetConnectionChanged,
+                        )
+                      else
+                        TailnetConnectionCard(
+                          key: ValueKey('ng-tailnet-card-${connection.id}'),
+                          connection: connection,
+                          connectionManager: _manager,
+                          onConnectionChanged: _tailnetConnectionChanged,
+                        ),
                     ],
                   ),
                 ),

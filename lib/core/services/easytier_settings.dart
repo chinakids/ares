@@ -1,6 +1,17 @@
 import 'dart:convert';
 
 import 'credential_store.dart';
+import 'easytier_pro_account.dart';
+
+/// Built-in defaults so a fresh install only needs a tap: the owner's EasyTier
+/// Pro config server, the shared discovery peer, and an overlay address.
+abstract final class EasytierDefaults {
+  static const String configServer =
+      'tcp://et-web.console.easytier.net:22020/etk_2bb67f5d4dfea6fe6c26f80a6e7be4d27470b078d777637f';
+  static const String peers = 'udp://114.66.54.139:11010';
+  static const String ipv4 = '10.144.0.20/16';
+  static const String hostname = 'ares-android';
+}
 
 /// Non-secret embedded-EasyTier options plus the network secret. The whole
 /// object is stored in the same Keystore-backed namespace as other connection
@@ -9,14 +20,14 @@ final class EasytierConnectionSettings {
   const EasytierConnectionSettings({
     this.enabled = false,
     this.mode = EasytierMode.configServer,
-    this.configServer = '',
+    this.configServer = EasytierDefaults.configServer,
     this.machineId = '',
     this.secureMode = true,
     this.networkName = '',
     this.networkSecret = '',
-    this.hostname = 'ares-android',
-    this.ipv4 = '',
-    this.peers = '',
+    this.hostname = EasytierDefaults.hostname,
+    this.ipv4 = EasytierDefaults.ipv4,
+    this.peers = EasytierDefaults.peers,
   });
 
   final bool enabled;
@@ -73,14 +84,17 @@ final class EasytierConnectionSettings {
     final settings = EasytierConnectionSettings(
       enabled: json['enabled'] == true,
       mode: (json['mode'] as String?)?.trim() ?? EasytierMode.configServer,
-      configServer: (json['config_server'] as String?)?.trim() ?? '',
+      configServer:
+          (json['config_server'] as String?)?.trim() ??
+          EasytierDefaults.configServer,
       machineId: (json['machine_id'] as String?)?.trim() ?? '',
       secureMode: json['secure_mode'] != false,
       networkName: (json['network_name'] as String?)?.trim() ?? '',
       networkSecret: json['network_secret'] as String? ?? '',
-      hostname: (json['hostname'] as String?)?.trim() ?? 'ares-android',
-      ipv4: (json['ipv4'] as String?)?.trim() ?? '',
-      peers: (json['peers'] as String?)?.trim() ?? '',
+      hostname:
+          (json['hostname'] as String?)?.trim() ?? EasytierDefaults.hostname,
+      ipv4: (json['ipv4'] as String?)?.trim() ?? EasytierDefaults.ipv4,
+      peers: (json['peers'] as String?)?.trim() ?? EasytierDefaults.peers,
     );
     settings.validate();
     return settings;
@@ -103,7 +117,7 @@ final class EasytierConnectionSettings {
     if (mode != EasytierMode.configServer && mode != EasytierMode.manual) {
       throw const FormatException('Invalid EasyTier mode');
     }
-    if (!enabled && configServer.isEmpty && networkName.isEmpty) return;
+    if (!enabled && (machineId.isEmpty || configServer.isEmpty)) return;
     if (isConfigServer) {
       if (!configServer.startsWith('tcp://') &&
           !configServer.startsWith('udp://')) {
@@ -205,6 +219,63 @@ final class EasytierSettingsStore {
 
   Future<String?> snapshotForRestore(String connectionId) =>
       _credentials.read(_key(connectionId));
+
+  // Console account session for this connection's EasyTier Pro sign-in: lets a
+  // later start retry joining the workspace network without a new web login.
+  String _proKey(String connectionId) => 'connection_easytier_pro_v1.'
+      '${base64Url.encode(utf8.encode(connectionId)).replaceAll('=', '')}';
+
+  Future<EasytierProSession?> readProSession(String connectionId) async {
+    final raw = await _credentials.read(_proKey(connectionId));
+    if (raw == null) return null;
+    try {
+      final json = jsonDecode(raw) as Map<String, dynamic>;
+      final tenantId = json['tenant_id'] as String? ?? '';
+      final configServer = json['config_server'] as String? ?? '';
+      final accessToken = json['access_token'] as String? ?? '';
+      final bootstrapToken = json['bootstrap_token'] as String? ?? '';
+      if (tenantId.isEmpty ||
+          configServer.isEmpty ||
+          accessToken.isEmpty ||
+          bootstrapToken.isEmpty) {
+        return null;
+      }
+      final rawPeers = json['peers'];
+      return EasytierProSession(
+        tenantId: tenantId,
+        tenantName: json['tenant_name'] as String? ?? '',
+        bootstrapToken: bootstrapToken,
+        configServer: configServer,
+        accessToken: accessToken,
+        peers: rawPeers is List
+            ? rawPeers.whereType<String>().toList(growable: false)
+            : const <String>[],
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> writeProSession(
+    String connectionId,
+    EasytierProSession session,
+  ) async {
+    await _credentials.write(
+      _proKey(connectionId),
+      jsonEncode(<String, Object>{
+        'tenant_id': session.tenantId,
+        'tenant_name': session.tenantName,
+        'bootstrap_token': session.bootstrapToken,
+        'config_server': session.configServer,
+        'access_token': session.accessToken,
+        if (session.peers.isNotEmpty) 'peers': session.peers,
+      }),
+    );
+  }
+
+  Future<void> clearProSession(String connectionId) async {
+    await _credentials.delete(_proKey(connectionId));
+  }
 
   Future<void> restoreSnapshot(String connectionId, String? encoded) async {
     final key = _key(connectionId);

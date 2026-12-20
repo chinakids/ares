@@ -99,6 +99,7 @@ final class EasytierNodeService {
         proxyPort: result.proxyPort,
         proxyUsername: result.proxyUsername,
         proxyPassword: result.proxyPassword,
+        transportLabel: 'EasyTier',
       );
       _connectionId = connection.id;
       _activeConnection = connection;

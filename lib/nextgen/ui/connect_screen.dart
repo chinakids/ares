@@ -16,10 +16,15 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/l10n/l10n.dart';
 import '../../core/services/tailnet_onboarding.dart';
+import '../../core/services/easytier_native.dart';
 import '../../core/services/easytier_runtime.dart';
+import '../../core/services/easytier_settings.dart';
+import '../../core/services/easytier_pro_account.dart';
 import '../../core/services/tailnet_runtime.dart';
 import '../../core/services/tailnet_settings.dart';
 import 'tailnet_setup_form.dart';
+import 'easytier_setup_form.dart';
+import 'package:uuid/uuid.dart';
 import '../../core/services/connection_manager.dart';
 import '../../core/services/dashboard_api_client.dart';
 import '../../core/services/desktop_local_runtime/desktop_local_runtime_config.dart';
@@ -108,7 +113,37 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
   bool _tailnetEphemeral = false;
   String? _tailnetError;
   TailnetOnboarding? _tailnet;
+  bool _showEasytier = false;
+  bool _easytierSecureMode = true;
+  String _easytierMode = EasytierMode.configServer;
+  String? _easytierError;
+  SavedConnection? _easytierProvisional;
+  final _etConfigServer = TextEditingController(
+    text: EasytierDefaults.configServer,
+  );
+  final _etMachineId = TextEditingController(text: const Uuid().v4());
+  final _etNetworkName = TextEditingController();
+  final _etNetworkSecret = TextEditingController();
+  final _etIpv4 = TextEditingController(text: EasytierDefaults.ipv4);
+  final _etPeers = TextEditingController(text: EasytierDefaults.peers);
+  final _etHostname = TextEditingController(text: EasytierDefaults.hostname);
+  final _etProLogin = EasytierProLoginController(
+    openUrl: (uri) => launchUrl(uri, mode: LaunchMode.externalApplication),
+  );
+  bool _etProApplied = false;
   int _operation = 0;
+
+  bool get _embeddedSetup => _showTailnet || _showEasytier;
+
+  EasytierNodeStatus? get _easytierNodeStatus {
+    final provisional = _easytierProvisional;
+    if (provisional == null) return null;
+    final service = EasytierRuntime.instance.service;
+    if (service == null || service.activeConnectionId != provisional.id) {
+      return null;
+    }
+    return service.status;
+  }
 
   bool _current(int operation) =>
       mounted &&
@@ -152,6 +187,15 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
       if (lease == null) throw StateError('Tailscale setup is not ready');
       return lease.createClient(certificate);
     }
+    if (_showEasytier) {
+      final provisional = _easytierProvisional;
+      if (provisional == null) {
+        throw StateError('EasyTier setup is not ready');
+      }
+      return EasytierRuntime.factoryForConnection(
+        provisional,
+      ).createRestClient(certificate);
+    }
     final existing = widget.existing;
     if (existing != null &&
         (existing.tailnetEnabled || existing.easytierEnabled)) {
@@ -166,6 +210,58 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
     if (_showTailnet && (_tailnet != null || _testing)) {
       _cancelTailnet(hide: false);
     }
+  }
+
+  Future<void> _stopEasytierProvisional() async {
+    final provisional = _easytierProvisional;
+    _easytierProvisional = null;
+    if (provisional == null) return;
+    try {
+      await EasytierRuntime.instance.stop(provisional.id);
+    } catch (_) {
+      // Best-effort cleanup of a provisional node.
+    }
+    try {
+      await widget.connManager.discardEasytierBootstrap(provisional.id);
+    } catch (_) {
+      // Best-effort cleanup of a provisional settings entry.
+    }
+  }
+
+  void _cancelEasytier({bool hide = true}) {
+    _operation++;
+    unawaited(_stopEasytierProvisional());
+    if (!mounted) return;
+    setState(() {
+      if (hide) _showEasytier = false;
+      _testing = false;
+      _signingIn = false;
+      _signInStep = false;
+      _probe = null;
+      _easytierError = null;
+      _clearPendingProfileChoice();
+    });
+  }
+
+  void _easytierChanged() {
+    if (_showEasytier && (_easytierProvisional != null || _testing)) {
+      _cancelEasytier(hide: false);
+    }
+  }
+
+  void _onEtProLogin() {
+    final session = _etProLogin.session;
+    if (session == null || _etProApplied || !mounted) return;
+    _etProApplied = true;
+    _etConfigServer.text = session.configServer;
+    if (session.peers.isNotEmpty) {
+      _etPeers.text = session.peers.join('\n');
+    }
+    if (_etMachineId.text.trim().isEmpty) {
+      _etMachineId.text = const Uuid().v4();
+    }
+    setState(() {});
+    if (_showEasytier) unawaited(_test());
   }
 
   bool _testing = false;
@@ -199,6 +295,15 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
     _address.addListener(_tailnetChanged);
     _tailnetControl.addListener(_tailnetChanged);
     _tailnetHostname.addListener(_tailnetChanged);
+    _address.addListener(_easytierChanged);
+    _etConfigServer.addListener(_easytierChanged);
+    _etMachineId.addListener(_easytierChanged);
+    _etNetworkName.addListener(_easytierChanged);
+    _etNetworkSecret.addListener(_easytierChanged);
+    _etIpv4.addListener(_easytierChanged);
+    _etPeers.addListener(_easytierChanged);
+    _etHostname.addListener(_easytierChanged);
+    _etProLogin.addListener(_onEtProLogin);
     TailnetRuntime.instance.addListener(_onTailnetAvailability);
     final localCtrl = widget.localRuntime ?? LocalRuntimeController.instance;
     if (isAnyLocalRuntimeEnabled || widget.localRuntime != null) {
@@ -268,6 +373,24 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
     _address.removeListener(_tailnetChanged);
     _tailnetControl.removeListener(_tailnetChanged);
     _tailnetHostname.removeListener(_tailnetChanged);
+    _address.removeListener(_easytierChanged);
+    _etProLogin.removeListener(_onEtProLogin);
+    _etProLogin.cancel();
+    _etProLogin.dispose();
+    if (_easytierProvisional != null) {
+      unawaited(_stopEasytierProvisional());
+    }
+    for (final c in [
+      _etConfigServer,
+      _etMachineId,
+      _etNetworkName,
+      _etNetworkSecret,
+      _etIpv4,
+      _etPeers,
+      _etHostname,
+    ]) {
+      c.dispose();
+    }
     _tailnetKey.dispose();
     _tailnetControl.dispose();
     _tailnetHostname.dispose();
@@ -396,6 +519,76 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
           return;
         }
       }
+      if (_showEasytier) {
+        await _stopEasytierProvisional();
+        if (!_current(operation)) return;
+        final settings = EasytierConnectionSettings(
+          enabled: true,
+          mode: _easytierMode,
+          configServer: _etConfigServer.text.trim(),
+          machineId: _etMachineId.text.trim(),
+          secureMode: _easytierSecureMode,
+          networkName: _etNetworkName.text.trim(),
+          networkSecret: _etNetworkSecret.text.trim(),
+          hostname: _etHostname.text.trim(),
+          ipv4: _etIpv4.text.trim(),
+          peers: _etPeers.text.trim(),
+        );
+        settings.validate();
+        final provisional = SavedConnection(
+          id: 'easytier-${const Uuid().v4()}',
+          label: url.host,
+          host: url.host,
+          port: url.port,
+          apiKey: '',
+          useHttps: url.isHttps,
+          singleLogin: true,
+          signInMethod: 'none',
+          desktopGatewayUrl: url.value,
+          dashboardPortOverride: url.port,
+          dashboardPrefix: url.pathPrefix.isEmpty ? null : url.pathPrefix,
+          easytierEnabled: true,
+        );
+        if (!EasytierRuntime.instance.nativeSupportPresent) {
+          throw StateError('Native EasyTier unavailable');
+        }
+        if (EasytierRuntime.unsupportedReason(provisional) != null) {
+          throw StateError('EasyTier transport is not supported here');
+        }
+        await widget.connManager.stageEasytierBootstrap(provisional, settings);
+        _easytierProvisional = provisional;
+        if (!_current(operation)) return;
+        // Start the node and, while it registers the device with the
+        // console, join the workspace network so the console pushes an
+        // instance before the node's start timeout.
+        final nativeFuture = EasytierRuntime.instance.start(provisional);
+        final proSession = _etProLogin.session;
+        if (proSession != null) {
+          unawaited(
+            widget.connManager
+                .saveEasytierProSession(provisional.id, proSession)
+                .catchError((Object _) {}),
+          );
+        }
+        if (proSession != null) {
+          try {
+            await _etProLogin.client.ensureJoined(
+              proSession,
+              settings.machineId,
+            );
+          } catch (_) {
+            // Joining a network is best effort; the console can join later.
+          }
+          if (!_current(operation)) return;
+        }
+        final native = await nativeFuture;
+        if (!_current(operation)) return;
+        if (!native.isRunning) {
+          throw StateError(
+            'Embedded EasyTier could not start (${native.lastError ?? 'stopped'})',
+          );
+        }
+      }
       final existing = widget.existing;
       if (existing != null && existing.tailnetEnabled) {
         final service = TailnetRuntime.instance.service;
@@ -423,6 +616,23 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
         certificate: _certificate.config,
         customHeaders: parsedHeaders.headers,
       );
+      // A freshly started EasyTier node needs a moment to bring up its
+      // overlay path; retry an unreachable probe before reporting failure.
+      final easytierActive =
+          _showEasytier || (existing?.easytierEnabled ?? false);
+      if (easytierActive) {
+        for (var attempt = 0;
+            attempt < 4 && result is ProbeUnreachable;
+            attempt++) {
+          await Future<void>.delayed(const Duration(milliseconds: 1500));
+          if (!_current(operation)) return;
+          result = await GatewayProbe(clientFactory: _gatewayClient).probe(
+            url,
+            certificate: _certificate.config,
+            customHeaders: parsedHeaders.headers,
+          );
+        }
+      }
     } catch (error) {
       if (!mounted || !_current(operation)) return;
       final message = error is TailnetOnboardingBusy
@@ -430,12 +640,24 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
           : error is TailnetRegistrationFailed
           ? context.l10n.tailnet_registration_failed
           : error is FormatException
-          ? context.l10n.tailnet_validation
-          : context.l10n.tailnet_operation_failed;
+          ? (_showEasytier
+                ? context.l10n.easytier_validation
+                : context.l10n.tailnet_validation)
+          : error is StateError && _showEasytier
+          ? (error.message.contains('could not start')
+                ? context.l10n.easytier_config_server_failed
+                : context.l10n.easytier_operation_failed)
+          : (_showEasytier
+                ? context.l10n.easytier_operation_failed
+                : context.l10n.tailnet_operation_failed);
       setState(() {
         _testing = false;
-        _tailnetError = message;
-        if (!_showTailnet) _addressError = message;
+        if (_showEasytier) {
+          _easytierError = message;
+        } else {
+          _tailnetError = message;
+        }
+        if (!_embeddedSetup) _addressError = message;
       });
       return;
     }
@@ -444,6 +666,10 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
       final lease = _tailnet;
       _tailnet = null;
       if (lease != null) await lease.cancel();
+      if (!_current(operation)) return;
+    }
+    if (_showEasytier && result is! ProbeReachable) {
+      await _stopEasytierProvisional();
       if (!_current(operation)) return;
     }
     setState(() {
@@ -499,6 +725,7 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
 
   Future<void> _findOnNetwork() async {
     if (_showTailnet) _cancelTailnet();
+    if (_showEasytier) _cancelEasytier();
     final picked = await showNgSheet<DiscoveredHermesServer>(
       context,
       builder: (_) => _DiscoverySheet(
@@ -528,6 +755,15 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
         (_showTailnet && (lease == null || !lease.isCurrent))) {
       throw StateError('Connection setup expired');
     }
+    final easytierProvisional = _easytierProvisional;
+    if (_showEasytier &&
+        (easytierProvisional == null ||
+            !(EasytierRuntime.instance.service?.isRunningFor(
+                  easytierProvisional,
+                ) ??
+                false))) {
+      throw StateError('Connection setup expired');
+    }
     final url = _url!;
     final certificate = await _certificate.commit();
     final customHeaders = _customHeadersMap;
@@ -555,10 +791,14 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
           customHeaders: customHeaders,
           clearCustomHeaders: customHeaders.isEmpty,
           tailnetBootstrapId: lease?.provisionalId,
+          easytierBootstrapId: _showEasytier
+              ? easytierProvisional?.id
+              : null,
           isCurrent: () => _current(operation) && (lease?.isCurrent ?? true),
         );
     var saved = await persist(_profile);
     lease?.handOff(saved);
+    if (_showEasytier) _easytierProvisional = null;
     // A multiplexed gateway answers a request without a profile from its
     // default store, so chats kept in another profile would never show. A
     // gated gateway hides its profiles from the status probe, so they are read
@@ -746,7 +986,7 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
 
   Future<void> _browserSignIn() async {
     if (_signingIn ||
-        _showTailnet ||
+        _embeddedSetup ||
         widget.existing?.tailnetEnabled == true ||
         widget.existing?.easytierEnabled == true) {
       return;
@@ -932,12 +1172,16 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
   Widget build(BuildContext context) {
     final c = NgColors.of(context);
     return PopScope(
-      canPop: !_showTailnet && (!_signInStep || _pendingProfileChoice != null),
+      canPop:
+          !_embeddedSetup &&
+          (!_signInStep || _pendingProfileChoice != null),
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && _signInStep) {
           _leaveSignIn();
         } else if (_showTailnet) {
           _cancelTailnet();
+        } else if (_showEasytier) {
+          _cancelEasytier();
         }
       },
       child: Scaffold(
@@ -957,7 +1201,8 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
                   tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
                   icon: const Icon(Icons.close),
                   onPressed: () {
-                    _cancelTailnet();
+                    if (_showTailnet) _cancelTailnet();
+                    if (_showEasytier) _cancelEasytier();
                     widget.onCancel?.call();
                   },
                 ),
@@ -1008,6 +1253,8 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
         Text(
           _showTailnet
               ? context.l10n.tailnet_subtitle
+              : _showEasytier
+              ? context.l10n.easytier_subtitle
               : widget.firstRun
               ? ngL.ng_connect_to_your_hermes_agent_dashboard
               : ngL.ng_connect_to_another_hermes_agent_dashboard,
@@ -1023,10 +1270,10 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
           keyboardType: TextInputType.url,
           textInputAction: TextInputAction.go,
           onSubmitted: (_) {
-            if (!_showTailnet) unawaited(_test());
+            if (!_embeddedSetup) unawaited(_test());
           },
           errorText: _addressError,
-          suffix: _showTailnet
+          suffix: _embeddedSetup
               ? null
               : Padding(
                   padding: const EdgeInsets.only(right: 6),
@@ -1082,9 +1329,31 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
                     _cancelTailnet();
                     return;
                   }
+                  if (_showEasytier) _cancelEasytier();
                   _operation++;
                   setState(() {
                     _showTailnet = true;
+                    _showAccess = false;
+                    _probe = null;
+                    _testing = false;
+                  });
+                },
+              ),
+            if (widget.existing == null)
+              NgPill(
+                key: const Key('ng-easytier-pill'),
+                context.l10n.easytier_title,
+                icon: Icons.lan_outlined,
+                tone: _showEasytier ? NgTone.accent : NgTone.neutral,
+                onTap: () {
+                  if (_showEasytier) {
+                    _cancelEasytier();
+                    return;
+                  }
+                  if (_showTailnet) _cancelTailnet();
+                  _operation++;
+                  setState(() {
+                    _showEasytier = true;
                     _showAccess = false;
                     _probe = null;
                     _testing = false;
@@ -1110,6 +1379,48 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
             ),
           ],
         ),
+        if (_showEasytier) ...[
+          const SizedBox(height: 16),
+          AnimatedBuilder(
+            animation: EasytierRuntime.instance,
+            builder: (context, _) => NgEasytierSetupForm(
+              available: EasytierRuntime.instance.nativeSupportPresent,
+              mode: _easytierMode,
+              onMode: (value) {
+                if (_easytierProvisional != null) _cancelEasytier(hide: false);
+                setState(() => _easytierMode = value);
+              },
+              proLogin: _etProLogin,
+              configServer: _etConfigServer,
+              machineId: _etMachineId,
+              secureMode: _easytierSecureMode,
+              onSecureMode: (value) {
+                if (_easytierProvisional != null) _cancelEasytier(hide: false);
+                setState(() => _easytierSecureMode = value);
+              },
+              onGenerateMachineId: () {
+                if (_easytierProvisional != null) _cancelEasytier(hide: false);
+                setState(() => _etMachineId.text = const Uuid().v4());
+              },
+              networkName: _etNetworkName,
+              networkSecret: _etNetworkSecret,
+              ipv4: _etIpv4,
+              peers: _etPeers,
+              hostname: _etHostname,
+              busy: _testing,
+              nodeStatus: _easytierNodeStatus,
+              canContinue: status != null,
+              onContinue: () => setState(() {
+                _signInStep = true;
+                _signInError = null;
+              }),
+              onRetry: _test,
+              error: _easytierError,
+              onConnect: _test,
+              onCancel: _cancelEasytier,
+            ),
+          ),
+        ],
         if (_showTailnet) ...[
           const SizedBox(height: 16),
           NgTailnetSetupForm(
@@ -1162,16 +1473,17 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
         ],
         if (_probe != null) ...[const SizedBox(height: 16), _probeCard(c)],
         const SizedBox(height: 24),
-        NgPrimaryButton(
-          label: ngL.ng_continue_to_sign_in,
-          busy: _testing,
-          onPressed: status == null
-              ? null
-              : () => setState(() {
-                  _signInStep = true;
-                  _signInError = null;
-                }),
-        ),
+        if (!_showEasytier)
+          NgPrimaryButton(
+            label: ngL.ng_continue_to_sign_in,
+            busy: _testing,
+            onPressed: status == null
+                ? null
+                : () => setState(() {
+                    _signInStep = true;
+                    _signInError = null;
+                  }),
+          ),
         if (widget.existing == null) _localDeviceOption(c),
       ],
     );
@@ -1577,7 +1889,7 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
     final url = _url!;
     final password = status.supportsPasswordLogin;
     final usingTailnet =
-        _showTailnet ||
+        _embeddedSetup ||
         widget.existing?.tailnetEnabled == true ||
         widget.existing?.easytierEnabled == true;
     final browser = status.supportsNativeSignIn && !usingTailnet;

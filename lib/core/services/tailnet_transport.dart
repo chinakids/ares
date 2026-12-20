@@ -9,11 +9,12 @@ import '../models/connection.dart';
 /// socket/server messages cross this boundary.
 class TailnetTransportException implements Exception {
   final String code;
+  final String transport;
 
-  const TailnetTransportException(this.code);
+  const TailnetTransportException(this.code, {this.transport = 'Tailscale'});
 
   @override
-  String toString() => 'Embedded Tailscale transport failed ($code).';
+  String toString() => 'Embedded $transport transport failed ($code).';
 }
 
 /// Authenticated SOCKS5 loopback dialer for exactly one saved gateway origin.
@@ -33,7 +34,9 @@ final class TailnetDialer {
     required String allowedHost,
     required int allowedPort,
     Duration timeout = const Duration(seconds: 20),
-  }) : _proxyHost = _validateLoopback(proxyHost),
+    String transportLabel = 'Tailscale',
+  }) : _transport = transportLabel,
+       _proxyHost = _validateLoopback(proxyHost),
        _proxyPort = _validatePort(proxyPort),
        _proxyUsername = _validateCredential(proxyUsername),
        _proxyPassword = _validateCredential(proxyPassword),
@@ -52,6 +55,7 @@ final class TailnetDialer {
     required String proxyUsername,
     required String proxyPassword,
     Duration timeout = const Duration(seconds: 20),
+    String transportLabel = 'Tailscale',
   }) {
     return TailnetDialer(
       proxyHost: proxyHost,
@@ -61,9 +65,11 @@ final class TailnetDialer {
       allowedHost: connection.host,
       allowedPort: connection.port,
       timeout: timeout,
+      transportLabel: transportLabel,
     );
   }
 
+  final String _transport;
   final String _proxyHost;
   final int _proxyPort;
   final String _proxyUsername;
@@ -142,7 +148,7 @@ final class TailnetDialer {
     int? proxyPort,
   ) async {
     if (proxyHost != null || proxyPort != null || !allows(uri)) {
-      throw const TailnetTransportException('destination_not_allowed');
+      throw TailnetTransportException('destination_not_allowed', transport: _transport);
     }
     return _connect(context, uri, proxyHost, proxyPort);
   }
@@ -154,7 +160,7 @@ final class TailnetDialer {
     int? proxyPort,
   ) async {
     if (proxyHost != null || proxyPort != null || !allows(uri)) {
-      throw const TailnetTransportException('destination_not_allowed');
+      throw TailnetTransportException('destination_not_allowed', transport: _transport);
     }
     final port = uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
     Socket? socket;
@@ -189,10 +195,10 @@ final class TailnetDialer {
       rethrow;
     } on TimeoutException {
       socket?.destroy();
-      throw const TailnetTransportException('handshake_timeout');
+      throw TailnetTransportException('handshake_timeout', transport: _transport);
     } catch (_) {
       socket?.destroy();
-      throw const TailnetTransportException('connection_failed');
+      throw TailnetTransportException('connection_failed', transport: _transport);
     }
   }
 
@@ -206,14 +212,14 @@ final class TailnetDialer {
     final password = utf8.encode(_proxyPassword);
     final destination = utf8.encode(_validateHost(host));
     if (destination.length > 255) {
-      throw const TailnetTransportException('destination_not_allowed');
+      throw TailnetTransportException('destination_not_allowed', transport: _transport);
     }
 
     socket.add(const <int>[5, 1, 2]); // SOCKS5, one method, username/password.
     await socket.flush();
     final greeting = await reader.readExactly(2);
     if (greeting[0] != 5 || greeting[1] != 2) {
-      throw const TailnetTransportException('authentication_required');
+      throw TailnetTransportException('authentication_required', transport: _transport);
     }
     socket.add(<int>[
       1,
@@ -225,7 +231,7 @@ final class TailnetDialer {
     await socket.flush();
     final auth = await reader.readExactly(2);
     if (auth[0] != 1 || auth[1] != 0) {
-      throw const TailnetTransportException('authentication_failed');
+      throw TailnetTransportException('authentication_failed', transport: _transport);
     }
 
     // Domain form preserves MagicDNS and lets tsnet resolve the original saved
@@ -243,10 +249,10 @@ final class TailnetDialer {
     await socket.flush();
     final header = await reader.readExactly(4);
     if (header[0] != 5 || header[2] != 0) {
-      throw const TailnetTransportException('invalid_proxy_reply');
+      throw TailnetTransportException('invalid_proxy_reply', transport: _transport);
     }
     if (header[1] != 0) {
-      throw const TailnetTransportException('proxy_connect_rejected');
+      throw TailnetTransportException('proxy_connect_rejected', transport: _transport);
     }
     switch (header[3]) {
       case 1:
@@ -257,13 +263,13 @@ final class TailnetDialer {
         final length = await reader.readExactly(1);
         await reader.readExactly(length[0]);
       default:
-        throw const TailnetTransportException('invalid_proxy_reply');
+        throw TailnetTransportException('invalid_proxy_reply', transport: _transport);
     }
     await reader.readExactly(2); // Bound port.
     // HTTP/TLS peers cannot legally send a response before the client request.
     // Fail closed rather than dropping bytes over-read by the SOCKS parser.
     if (reader.hasBufferedData) {
-      throw const TailnetTransportException('unexpected_proxy_data');
+      throw TailnetTransportException('unexpected_proxy_data', transport: _transport);
     }
     return reader;
   }

@@ -35,6 +35,7 @@ import 'tailnet_runtime.dart';
 import 'tailnet_settings.dart';
 import 'easytier_runtime.dart';
 import 'easytier_settings.dart';
+import 'easytier_pro_account.dart';
 
 // Re-export for convenience
 export '../models/connection.dart';
@@ -545,11 +546,71 @@ class ConnectionManager {
     });
   }
 
+  // Provisional embedded-EasyTier first connection: only this manager commits
+  // or discards the staged id, and no metadata is published before the
+  // ordinary gateway sign-in succeeds.
+  final Map<String, String> _easytierBootstraps = {};
+
+  Future<SavedConnection> stageEasytierBootstrap(
+    SavedConnection connection,
+    EasytierConnectionSettings settings,
+  ) async {
+    if (!settings.enabled || !connection.easytierEnabled) {
+      throw StateError('Bootstrap expired');
+    }
+    final canonical =
+        GatewayUrl.tryParse(
+          connection.desktopGatewayUrl ?? connection.baseUrl,
+        )?.canonical ??
+        '';
+    await _withSavedListTransaction([], () async {
+      if (getConnections().any(
+        (c) =>
+            GatewayUrl.tryParse(
+              c.desktopGatewayUrl ?? c.baseUrl,
+            )?.canonical ==
+            canonical,
+      )) {
+        throw StateError('Gateway already exists');
+      }
+      _easytierBootstraps[connection.id] = canonical;
+      try {
+        await _easytierSettings.write(connection.id, settings);
+      } catch (_) {
+        _easytierBootstraps.remove(connection.id);
+        await _easytierSettings.clear(connection.id);
+        rethrow;
+      }
+    });
+    return connection;
+  }
+
+  bool easytierBootstrapCommitted(String id) =>
+      !_easytierBootstraps.containsKey(id) &&
+      getConnections().any((c) => c.id == id);
+
+  Future<void> discardEasytierBootstrap(String id) async {
+    if (_easytierBootstraps.remove(id) == null) return;
+    await _withSavedListTransaction([], () async {
+      if (!getConnections().any((c) => c.id == id)) {
+        await _easytierSettings.clear(id);
+      }
+    });
+  }
+
   Future<TailnetStoredSettings> readTailnetSettings(String connectionId) =>
       _tailnetSettings.read(connectionId);
 
   Future<EasytierStoredSettings> readEasytierSettings(String connectionId) =>
       _easytierSettings.read(connectionId);
+
+  Future<EasytierProSession?> readEasytierProSession(String connectionId) =>
+      _easytierSettings.readProSession(connectionId);
+
+  Future<void> saveEasytierProSession(
+    String connectionId,
+    EasytierProSession session,
+  ) => _easytierSettings.writeProSession(connectionId, session);
 
   /// Persists embedded EasyTier settings and the non-secret opt-in marker in
   /// one serialized transaction with rollback on storage failure.
@@ -874,6 +935,7 @@ class ConnectionManager {
     bool clearDeploymentToken = false,
     bool clearCustomHeaders = false,
     String? tailnetBootstrapId,
+    String? easytierBootstrapId,
     bool Function()? isCurrent,
   }) async {
     if (signInMethod == SavedConnection.localDeviceSignInMethod) {
@@ -906,9 +968,22 @@ class ConnectionManager {
                             url.canonical,
                   ) &&
                   TailnetRuntime.instance.service?.activeConnectionId ==
-                      tailnetBootstrapId));
+                      tailnetBootstrapId)) &&
+          (easytierBootstrapId == null ||
+              (_easytierBootstraps[easytierBootstrapId] == url.canonical &&
+                  !getConnections().any(
+                    (c) =>
+                        c.id != easytierBootstrapId &&
+                        GatewayUrl.tryParse(
+                              c.desktopGatewayUrl ?? c.baseUrl,
+                            )?.canonical ==
+                            url.canonical,
+                  ) &&
+                  EasytierRuntime.instance.service?.activeConnectionId ==
+                      easytierBootstrapId));
       if (!currentOwner() ||
-          (tailnetBootstrapId != null && existingIndex >= 0)) {
+          (tailnetBootstrapId != null && existingIndex >= 0) ||
+          (easytierBootstrapId != null && existingIndex >= 0)) {
         throw StateError('Bootstrap expired or gateway already exists');
       }
       if (tailnetBootstrapId != null) {
@@ -917,6 +992,15 @@ class ConnectionManager {
         if (!settings.settings.enabled ||
             settings.hasAuthKey ||
             service?.activeConnectionId != tailnetBootstrapId ||
+            !currentOwner()) {
+          throw StateError('Bootstrap transport is not ready');
+        }
+      }
+      if (easytierBootstrapId != null) {
+        final settings = await _easytierSettings.read(easytierBootstrapId);
+        final service = EasytierRuntime.instance.service;
+        if (!settings.settings.enabled ||
+            service?.activeConnectionId != easytierBootstrapId ||
             !currentOwner()) {
           throw StateError('Bootstrap transport is not ready');
         }
@@ -943,10 +1027,13 @@ class ConnectionManager {
       final base = SavedConnection(
         id: existingIndex >= 0
             ? current[existingIndex].id
-            : tailnetBootstrapId ?? _uuid.v4(),
+            : tailnetBootstrapId ?? easytierBootstrapId ?? _uuid.v4(),
         tailnetEnabled:
             tailnetBootstrapId != null ||
             (existingIndex >= 0 && current[existingIndex].tailnetEnabled),
+        easytierEnabled:
+            easytierBootstrapId != null ||
+            (existingIndex >= 0 && current[existingIndex].easytierEnabled),
         label: (label?.trim().isNotEmpty ?? false)
             ? label!.trim()
             : existingIndex >= 0
@@ -995,6 +1082,12 @@ class ConnectionManager {
           'Sign-in is incompatible with the Tailscale transport',
         );
       }
+      if (base.easytierEnabled &&
+          EasytierRuntime.unsupportedReason(base) != null) {
+        throw StateError(
+          'Sign-in is incompatible with the EasyTier transport',
+        );
+      }
       final previousCredentials = existingIndex >= 0
           ? _ConnectionCredentials.fromConnection(current[existingIndex])
           : const _ConnectionCredentials(apiKey: '', dashboardPassword: null);
@@ -1009,13 +1102,22 @@ class ConnectionManager {
         nextCredentials: _ConnectionCredentials.fromConnection(base),
         connections: current,
         previousConnections: previousConnections,
-        isCurrent: isCurrent == null && tailnetBootstrapId == null
+        isCurrent:
+            isCurrent == null &&
+                tailnetBootstrapId == null &&
+                easytierBootstrapId == null
             ? null
             : currentOwner,
-        onCommitted: tailnetBootstrapId == null
+        onCommitted:
+            tailnetBootstrapId == null && easytierBootstrapId == null
             ? null
             : () {
-                _tailnetBootstraps.remove(tailnetBootstrapId);
+                if (tailnetBootstrapId != null) {
+                  _tailnetBootstraps.remove(tailnetBootstrapId);
+                }
+                if (easytierBootstrapId != null) {
+                  _easytierBootstraps.remove(easytierBootstrapId);
+                }
               },
       );
       saved = _rebindSavedSnapshot(base);

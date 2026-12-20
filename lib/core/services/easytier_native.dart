@@ -17,11 +17,13 @@ final class EasytierNodeStatus {
     required this.state,
     this.virtualIp = '',
     this.lastError,
+    this.dialError,
   });
 
   final String state;
   final String virtualIp;
   final String? lastError;
+  final String? dialError;
 
   bool get isRunning => state == 'running';
 
@@ -29,6 +31,7 @@ final class EasytierNodeStatus {
     'state': state,
     'virtual_ip': virtualIp,
     if (lastError != null) 'last_error': lastError,
+    if (dialError != null) 'dial_error': dialError,
   };
 }
 
@@ -168,10 +171,15 @@ EasytierNodeStatus _statusFromJson(Map<String, dynamic> json) {
   if (json['ok'] != true) _throwNativeError(json);
   final state = json['state'];
   final virtualIp = json['virtual_ip'] ?? '';
+  final dialError = json['last_dial_error'];
   if (state is! String || state.length > 64 || virtualIp is! String) {
     throw const EasytierNativeException('invalid_native_result');
   }
-  return EasytierNodeStatus(state: state, virtualIp: virtualIp);
+  return EasytierNodeStatus(
+    state: state,
+    virtualIp: virtualIp,
+    dialError: dialError is String && dialError.isNotEmpty ? dialError : null,
+  );
 }
 
 EasytierNativeStartResult _startSync(EasytierConnectionSettings settings) {

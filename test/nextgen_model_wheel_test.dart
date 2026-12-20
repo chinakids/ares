@@ -810,8 +810,13 @@ void main() {
     await _frames(tester, 5);
     final pill = tester.getRect(picker);
     final setup = find.byKey(const ValueKey('shared-bot-setup'));
-    expect(setup, findsOneWidget);
-    final preceding = tester.getRect(setup);
+    expect(setup, findsNothing);
+    final preceding = tester.getRect(
+      find.ancestor(
+        of: find.byIcon(Icons.add_circle_outline),
+        matching: find.byType(IconButton),
+      ),
+    );
     final mic = find.ancestor(
       of: find.byIcon(Icons.mic_none),
       matching: find.byType(IconButton),

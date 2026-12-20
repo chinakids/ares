@@ -130,10 +130,7 @@ void main() {
       await tester.pumpWidget(_large(await fixture.app()));
       await settleLive(tester);
       if (live) await startLiveFromComposer(tester);
-      expect(
-        find.byKey(const ValueKey('shared-bot-setup')),
-        live ? findsNothing : findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('shared-bot-setup')), findsNothing);
       expect(find.byKey(_banner), findsOneWidget);
       expect(find.byKey(_chip), findsNothing);
       expect(_exceptions(tester), isEmpty);
@@ -169,7 +166,7 @@ void main() {
       if (live) {
         await tester.tap(find.byKey(const ValueKey('voice-live-stop')));
         await settleLive(tester);
-        expect(find.byKey(const ValueKey('shared-bot-setup')), findsOneWidget);
+        expect(find.byKey(const ValueKey('shared-bot-setup')), findsNothing);
         expect(_exceptions(tester), isEmpty);
       }
       await unmountLive(tester);

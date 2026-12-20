@@ -10,6 +10,7 @@ import 'package:hermes_android/core/services/hermes_sign_in.dart';
 import 'package:hermes_android/nextgen/data/shared_chat_bridge.dart';
 import 'package:hermes_android/nextgen/data/chat_controller.dart';
 import 'package:hermes_android/nextgen/nextgen_l10n.dart';
+import 'package:hermes_android/nextgen/ui/shared_chat_bridge_setup.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/shared_chat_bridge_fixture.dart';
@@ -106,7 +107,14 @@ void main() {
         RepaintBoundary(key: const ValueKey('shared-proof'), child: f.view()),
       );
       await _settle(tester);
-      await tester.tap(find.byKey(const ValueKey('shared-bot-setup')));
+      // The composer entry is hidden in this fork; open the setup page directly.
+      await Navigator.of(
+        tester.element(find.byType(Scaffold).first),
+      ).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => NgSharedBotSetup(chat: f.chat),
+        ),
+      );
       await _settle(tester);
       expect(find.text(ngL.ng_shared_disabled), findsOneWidget);
       expect(find.text(ngL.ng_shared_prerequisite), findsOneWidget);

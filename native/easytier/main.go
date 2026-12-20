@@ -21,6 +21,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -56,10 +57,41 @@ type startResult struct {
 }
 
 type statusResult struct {
-	OK        bool   `json:"ok"`
-	State     string `json:"state"`
-	VirtualIP string `json:"virtual_ip,omitempty"`
-	Error     string `json:"error,omitempty"`
+	OK            bool   `json:"ok"`
+	State         string `json:"state"`
+	VirtualIP     string `json:"virtual_ip,omitempty"`
+	LastDialError string `json:"last_dial_error,omitempty"`
+	Error         string `json:"error,omitempty"`
+}
+
+var dialErrorState struct {
+	sync.Mutex
+	message string
+}
+
+func recordDialError(err error) {
+	if err == nil {
+		return
+	}
+	message := err.Error()
+	if len(message) > 200 {
+		message = message[:200]
+	}
+	dialErrorState.Lock()
+	dialErrorState.message = message
+	dialErrorState.Unlock()
+}
+
+func clearDialError() {
+	dialErrorState.Lock()
+	dialErrorState.message = ""
+	dialErrorState.Unlock()
+}
+
+func lastDialError() string {
+	dialErrorState.Lock()
+	defer dialErrorState.Unlock()
+	return dialErrorState.message
 }
 
 var processNode struct {
@@ -191,6 +223,14 @@ func start(configJSON string) startResult {
 	}
 	processNode.host = host
 	processNode.cancel = cancel
+	// The Pro console pushes web-owned instances without [[peer]] entries; the
+	// patched easytier-go host appends ARES_ET_PEERS so the core joins the
+	// workspace peer graph (shared public node / relay) on start.
+	if len(cfg.Peers) > 0 {
+		_ = os.Setenv("ARES_ET_PEERS", strings.Join(cfg.Peers, ","))
+	} else {
+		_ = os.Unsetenv("ARES_ET_PEERS")
+	}
 	fail := func(code string) startResult {
 		cancel()
 		if processNode.proxy != nil {
@@ -309,7 +349,10 @@ func ares_et_status_json() *C.char {
 		virtual = virtualIPv4(context.Background(), processNode.instance)
 		processNode.virtual = virtual
 	}
-	return jsonResult(statusResult{OK: true, State: state, VirtualIP: virtual})
+	return jsonResult(statusResult{
+		OK: true, State: state, VirtualIP: virtual,
+		LastDialError: lastDialError(),
+	})
 }
 
 //export ares_et_close
@@ -339,6 +382,7 @@ func ares_et_close() *C.char {
 	processNode.addr = ""
 	processNode.cred = ""
 	processNode.virtual = ""
+	_ = os.Unsetenv("ARES_ET_PEERS")
 	return jsonResult(statusResult{OK: true, State: "stopped"})
 }
 

@@ -1,9 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
+
+import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/l10n.dart';
 import '../services/connection_manager.dart';
 import '../services/easytier_native.dart';
+import '../services/easytier_pro_account.dart';
+import 'easytier_pro_login_block.dart';
 import '../services/easytier_runtime.dart';
 import '../services/easytier_settings.dart';
 
@@ -43,6 +49,10 @@ class _EasytierConnectionCardState extends State<EasytierConnectionCard> {
     settings: EasytierConnectionSettings(),
   );
   EasytierNodeStatus? _status;
+  final EasytierProLoginController _proLogin = EasytierProLoginController(
+    openUrl: (uri) => launchUrl(uri, mode: LaunchMode.externalApplication),
+  );
+  bool _proApplied = false;
   String _mode = EasytierMode.configServer;
   bool _secureMode = true;
   bool _loading = true;
@@ -52,7 +62,28 @@ class _EasytierConnectionCardState extends State<EasytierConnectionCard> {
   @override
   void initState() {
     super.initState();
+    _proLogin.addListener(_onProLogin);
     _load();
+  }
+
+  void _onProLogin() {
+    final session = _proLogin.session;
+    if (session == null || _proApplied || !mounted) return;
+    _proApplied = true;
+    setState(() {
+      _configServer.text = session.configServer;
+      if (session.peers.isNotEmpty) {
+        _peers.text = session.peers.join('\n');
+      }
+      if (_machineId.text.trim().isEmpty) {
+        _machineId.text = const Uuid().v4();
+      }
+    });
+    unawaited(
+      widget.connectionManager
+          .saveEasytierProSession(_connection.id, session)
+          .catchError((Object _) {}),
+    );
   }
 
   Future<void> _load() async {
@@ -67,7 +98,9 @@ class _EasytierConnectionCardState extends State<EasytierConnectionCard> {
         _mode = s.mode;
         _secureMode = s.secureMode;
         _configServer.text = s.configServer;
-        _machineId.text = s.machineId;
+        _machineId.text = s.machineId.isEmpty
+            ? const Uuid().v4()
+            : s.machineId;
         _networkName.text = s.networkName;
         _networkSecret.text = s.networkSecret;
         _hostname.text = s.hostname;
@@ -132,7 +165,23 @@ class _EasytierConnectionCardState extends State<EasytierConnectionCard> {
       changed = updated;
       EasytierNodeStatus status = const EasytierNodeStatus(state: 'stopped');
       if (enabled) {
-        status = await _runtime.start(updated);
+        final startFuture = _runtime.start(updated);
+        final proSession =
+            _proLogin.session ??
+            await widget.connectionManager
+                .readEasytierProSession(updated.id)
+                .catchError((Object _) => null);
+        if (proSession != null) {
+          try {
+            await _proLogin.client.ensureJoined(
+              proSession,
+              settings.machineId,
+            );
+          } catch (_) {
+            // Joining a network is best effort; the console can join later.
+          }
+        }
+        status = await startFuture;
       }
       final stored = await widget.connectionManager.readEasytierSettings(
         updated.id,
@@ -213,6 +262,9 @@ class _EasytierConnectionCardState extends State<EasytierConnectionCard> {
 
   @override
   void dispose() {
+    _proLogin.removeListener(_onProLogin);
+    _proLogin.cancel();
+    _proLogin.dispose();
     _configServer.dispose();
     _machineId.dispose();
     _networkName.dispose();
@@ -231,10 +283,22 @@ class _EasytierConnectionCardState extends State<EasytierConnectionCard> {
     final enabled = _connection.easytierEnabled;
     final editable = supported && !enabled && !_busy;
     final status = _status ?? _currentStatus();
+    final zh = Localizations.localeOf(context).languageCode == 'zh';
+    String stateLabel(String state) => switch (state) {
+      'running' => zh ? '运行中' : 'running',
+      'starting' => zh ? '启动中' : 'starting',
+      'stopping' => zh ? '停止中' : 'stopping',
+      'stopped' => zh ? '已停止' : 'stopped',
+      'disabled' => zh ? '未启用' : 'disabled',
+      'error' => zh ? '启动失败' : 'error',
+      'unavailable' => zh ? '不可用' : 'unavailable',
+      _ => state,
+    };
     final statusText = <String>[
-      status.state,
+      stateLabel(status.state),
       if (status.virtualIp.isNotEmpty) status.virtualIp,
       if (status.lastError != null) status.lastError!,
+      if (status.dialError != null) status.dialError!,
     ].join(' · ');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -291,47 +355,65 @@ class _EasytierConnectionCardState extends State<EasytierConnectionCard> {
           ),
           const SizedBox(height: 12),
           if (_mode == EasytierMode.configServer) ...<Widget>[
-            TextField(
-              key: const Key('easytier_config_server_field'),
-              controller: _configServer,
-              enabled: editable,
-              autocorrect: false,
-              keyboardType: TextInputType.url,
-              decoration: InputDecoration(
-                labelText: l10n.easytier_config_server,
-                hintText: l10n.easytier_config_server_hint,
-              ),
+            EasytierProLoginBlock(login: _proLogin, enabled: editable),
+            const SizedBox(height: 8),
+            Text(
+              l10n.easytier_manual_hint,
+              style: Theme.of(context).textTheme.bodySmall,
             ),
-            const SizedBox(height: 12),
-            TextField(
-              key: const Key('easytier_machine_id_field'),
-              controller: _machineId,
-              enabled: editable,
-              autocorrect: false,
-              decoration: InputDecoration(
-                labelText: l10n.easytier_machine_id,
-                hintText: l10n.easytier_machine_id_hint,
+            ExpansionTile(
+              key: const Key('easytier_advanced'),
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: EdgeInsets.zero,
+              title: Text(
+                l10n.easytier_advanced,
+                style: Theme.of(context).textTheme.bodySmall,
               ),
-            ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                key: const Key('easytier_generate_machine_id_button'),
-                onPressed: editable
-                    ? () => setState(() => _machineId.text = const Uuid().v4())
-                    : null,
-                icon: const Icon(Icons.casino_outlined),
-                label: Text(l10n.easytier_generate_machine_id),
-              ),
-            ),
-            SwitchListTile(
-              key: const Key('easytier_secure_mode_toggle'),
-              contentPadding: EdgeInsets.zero,
-              value: _secureMode,
-              title: Text(l10n.easytier_secure_mode),
-              onChanged: editable
-                  ? (value) => setState(() => _secureMode = value)
-                  : null,
+              children: <Widget>[
+                TextField(
+                  key: const Key('easytier_config_server_field'),
+                  controller: _configServer,
+                  enabled: editable,
+                  autocorrect: false,
+                  keyboardType: TextInputType.url,
+                  decoration: InputDecoration(
+                    labelText: l10n.easytier_config_server,
+                    hintText: l10n.easytier_config_server_hint,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('easytier_machine_id_field'),
+                  controller: _machineId,
+                  enabled: editable,
+                  autocorrect: false,
+                  decoration: InputDecoration(
+                    labelText: l10n.easytier_machine_id,
+                    hintText: l10n.easytier_machine_id_hint,
+                  ),
+                ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    key: const Key('easytier_generate_machine_id_button'),
+                    onPressed: editable
+                        ? () =>
+                              setState(() => _machineId.text = const Uuid().v4())
+                        : null,
+                    icon: const Icon(Icons.casino_outlined),
+                    label: Text(l10n.easytier_generate_machine_id),
+                  ),
+                ),
+                SwitchListTile(
+                  key: const Key('easytier_secure_mode_toggle'),
+                  contentPadding: EdgeInsets.zero,
+                  value: _secureMode,
+                  title: Text(l10n.easytier_secure_mode),
+                  onChanged: editable
+                      ? (value) => setState(() => _secureMode = value)
+                      : null,
+                ),
+              ],
             ),
           ] else ...<Widget>[
             TextField(

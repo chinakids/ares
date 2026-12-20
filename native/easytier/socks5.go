@@ -33,6 +33,22 @@ func (s *socks5Server) serve(listener net.Listener) {
 	}
 }
 
+func (s *socks5Server) dialWithRetry(address string, budget time.Duration) (net.Conn, error) {
+	deadline := time.Now().Add(budget)
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		remote, err := s.dial(ctx, address)
+		cancel()
+		if err == nil {
+			return remote, nil
+		}
+		if time.Now().After(deadline) {
+			return nil, err
+		}
+		time.Sleep(400 * time.Millisecond)
+	}
+}
+
 func (s *socks5Server) handle(conn net.Conn) {
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
@@ -43,13 +59,15 @@ func (s *socks5Server) handle(conn net.Conn) {
 	if err != nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	remote, err := s.dial(ctx, address)
-	cancel()
+	// A freshly started overlay needs a moment before its routes reach the
+	// target, so retry the overlay dial before rejecting the CONNECT.
+	remote, err := s.dialWithRetry(address, 12*time.Second)
 	if err != nil {
+		recordDialError(err)
 		_, _ = conn.Write([]byte{5, 5, 0, 1, 0, 0, 0, 0, 0, 0})
 		return
 	}
+	clearDialError()
 	defer remote.Close()
 	if _, err := conn.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0}); err != nil {
 		return

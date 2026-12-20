@@ -298,8 +298,8 @@ Future<void> _checkNextGen(
         _iconButtonWithIcon(Icons.add_circle_outline),
       );
       final setup = find.byKey(const ValueKey('shared-bot-setup'));
-      final expectsSetup =
-          chat.dispatchInlineBotMentions && !chat.inlineBotChild;
+      // The shared-bot setup button is hidden below the composer in this fork.
+      const expectsSetup = false;
       expect(setup, expectsSetup ? findsOneWidget : findsNothing);
       final setupRect = expectsSetup ? tester.getRect(setup) : null;
       if (setupRect != null) {
