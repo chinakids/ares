@@ -442,6 +442,123 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
     });
   }
 
+  /// Starts the embedded EasyTier node for the current form values (or reuses
+  /// a node already running for the same gateway origin). Only the network is
+  /// connected here; the gateway address is probed by the separate connect /
+  /// continue button.
+  Future<void> _ensureEasytierNode(int operation, GatewayUrl url) async {
+    final existing = _easytierProvisional;
+    if (existing != null) {
+      final service = EasytierRuntime.instance.service;
+      if (service != null &&
+          service.isRunningFor(existing) &&
+          existing.host == url.host &&
+          existing.port == url.port) {
+        return;
+      }
+    }
+    await _stopEasytierProvisional();
+    if (!_current(operation)) return;
+    final settings = EasytierConnectionSettings(
+      enabled: true,
+      mode: _easytierMode,
+      configServer: _etConfigServer.text.trim(),
+      machineId: _etMachineId.text.trim(),
+      secureMode: _easytierSecureMode,
+      networkName: _etNetworkName.text.trim(),
+      networkSecret: _etNetworkSecret.text.trim(),
+      hostname: _etHostname.text.trim(),
+      ipv4: _etIpv4.text.trim(),
+      peers: _etPeers.text.trim(),
+    );
+    settings.validate();
+    final provisional = SavedConnection(
+      id: 'easytier-${const Uuid().v4()}',
+      label: url.host,
+      host: url.host,
+      port: url.port,
+      apiKey: '',
+      useHttps: url.isHttps,
+      singleLogin: true,
+      signInMethod: 'none',
+      desktopGatewayUrl: url.value,
+      dashboardPortOverride: url.port,
+      dashboardPrefix: url.pathPrefix.isEmpty ? null : url.pathPrefix,
+      easytierEnabled: true,
+    );
+    if (!EasytierRuntime.instance.nativeSupportPresent) {
+      throw StateError('Native EasyTier unavailable');
+    }
+    if (EasytierRuntime.unsupportedReason(provisional) != null) {
+      throw StateError('EasyTier transport is not supported here');
+    }
+    await widget.connManager.stageEasytierBootstrap(provisional, settings);
+    _easytierProvisional = provisional;
+    if (!_current(operation)) return;
+    // Start the node and, while it registers the device with the console,
+    // join the workspace network so the console pushes an instance before the
+    // node's start timeout.
+    final nativeFuture = EasytierRuntime.instance.start(provisional);
+    final proSession = _etProLogin.session;
+    if (proSession != null) {
+      unawaited(
+        widget.connManager
+            .saveEasytierProSession(provisional.id, proSession)
+            .catchError((Object _) {}),
+      );
+      try {
+        await _etProLogin.client.ensureJoined(proSession, settings.machineId);
+      } catch (_) {
+        // Joining a network is best effort; the console can join later.
+      }
+      if (!_current(operation)) return;
+    }
+    final native = await nativeFuture;
+    if (!_current(operation)) return;
+    if (!native.isRunning) {
+      throw StateError(
+        'Embedded EasyTier could not start (${native.lastError ?? 'stopped'})',
+      );
+    }
+  }
+
+  /// EasyTier card button: connect the EasyTier network only (no probe).
+  Future<void> _connectEasytierNetwork() async {
+    if (_testing || _signingIn) return;
+    final operation = ++_operation;
+    FocusScope.of(context).unfocus();
+    final GatewayUrl url;
+    try {
+      url = GatewayUrl.parse(_address.text);
+    } on InvalidGatewayUrlException catch (e) {
+      setState(() => _addressError = e.toString());
+      return;
+    }
+    setState(() {
+      _addressError = null;
+      _testing = true;
+      _easytierError = null;
+      _probe = null;
+      _clearPendingProfileChoice();
+    });
+    try {
+      await _ensureEasytierNode(operation, url);
+      if (!mounted || !_current(operation)) return;
+      setState(() => _testing = false);
+    } catch (error) {
+      if (!mounted || !_current(operation)) return;
+      setState(() {
+        _testing = false;
+        _easytierError = error is FormatException
+            ? context.l10n.easytier_validation
+            : (error is StateError &&
+                      error.message.contains('could not start')
+                  ? context.l10n.easytier_config_server_failed
+                  : context.l10n.easytier_operation_failed);
+      });
+    }
+  }
+
   Future<void> _test() async {
     if (_testing || _signingIn) return;
     final operation = ++_operation;
@@ -520,74 +637,7 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
         }
       }
       if (_showEasytier) {
-        await _stopEasytierProvisional();
-        if (!_current(operation)) return;
-        final settings = EasytierConnectionSettings(
-          enabled: true,
-          mode: _easytierMode,
-          configServer: _etConfigServer.text.trim(),
-          machineId: _etMachineId.text.trim(),
-          secureMode: _easytierSecureMode,
-          networkName: _etNetworkName.text.trim(),
-          networkSecret: _etNetworkSecret.text.trim(),
-          hostname: _etHostname.text.trim(),
-          ipv4: _etIpv4.text.trim(),
-          peers: _etPeers.text.trim(),
-        );
-        settings.validate();
-        final provisional = SavedConnection(
-          id: 'easytier-${const Uuid().v4()}',
-          label: url.host,
-          host: url.host,
-          port: url.port,
-          apiKey: '',
-          useHttps: url.isHttps,
-          singleLogin: true,
-          signInMethod: 'none',
-          desktopGatewayUrl: url.value,
-          dashboardPortOverride: url.port,
-          dashboardPrefix: url.pathPrefix.isEmpty ? null : url.pathPrefix,
-          easytierEnabled: true,
-        );
-        if (!EasytierRuntime.instance.nativeSupportPresent) {
-          throw StateError('Native EasyTier unavailable');
-        }
-        if (EasytierRuntime.unsupportedReason(provisional) != null) {
-          throw StateError('EasyTier transport is not supported here');
-        }
-        await widget.connManager.stageEasytierBootstrap(provisional, settings);
-        _easytierProvisional = provisional;
-        if (!_current(operation)) return;
-        // Start the node and, while it registers the device with the
-        // console, join the workspace network so the console pushes an
-        // instance before the node's start timeout.
-        final nativeFuture = EasytierRuntime.instance.start(provisional);
-        final proSession = _etProLogin.session;
-        if (proSession != null) {
-          unawaited(
-            widget.connManager
-                .saveEasytierProSession(provisional.id, proSession)
-                .catchError((Object _) {}),
-          );
-        }
-        if (proSession != null) {
-          try {
-            await _etProLogin.client.ensureJoined(
-              proSession,
-              settings.machineId,
-            );
-          } catch (_) {
-            // Joining a network is best effort; the console can join later.
-          }
-          if (!_current(operation)) return;
-        }
-        final native = await nativeFuture;
-        if (!_current(operation)) return;
-        if (!native.isRunning) {
-          throw StateError(
-            'Embedded EasyTier could not start (${native.lastError ?? 'stopped'})',
-          );
-        }
+        await _ensureEasytierNode(operation, url);
       }
       final existing = widget.existing;
       if (existing != null && existing.tailnetEnabled) {
@@ -1409,14 +1459,9 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
               hostname: _etHostname,
               busy: _testing,
               nodeStatus: _easytierNodeStatus,
-              canContinue: status != null,
-              onContinue: () => setState(() {
-                _signInStep = true;
-                _signInError = null;
-              }),
-              onRetry: _test,
+              onRetry: _connectEasytierNetwork,
               error: _easytierError,
-              onConnect: _test,
+              onConnect: _connectEasytierNetwork,
               onCancel: _cancelEasytier,
             ),
           ),
@@ -1473,17 +1518,16 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
         ],
         if (_probe != null) ...[const SizedBox(height: 16), _probeCard(c)],
         const SizedBox(height: 24),
-        if (!_showEasytier)
-          NgPrimaryButton(
-            label: ngL.ng_continue_to_sign_in,
-            busy: _testing,
-            onPressed: status == null
-                ? null
-                : () => setState(() {
-                    _signInStep = true;
-                    _signInError = null;
-                  }),
-          ),
+        NgPrimaryButton(
+          label: ngL.ng_continue_to_sign_in,
+          busy: _testing,
+          onPressed: status != null
+              ? () => setState(() {
+                  _signInStep = true;
+                  _signInError = null;
+                })
+              : (_showEasytier ? _test : null),
+        ),
         if (widget.existing == null) _localDeviceOption(c),
       ],
     );

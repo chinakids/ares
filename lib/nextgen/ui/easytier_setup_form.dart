@@ -32,8 +32,6 @@ class NgEasytierSetupForm extends StatelessWidget {
     required this.onConnect,
     required this.onCancel,
     this.nodeStatus,
-    this.canContinue = false,
-    this.onContinue,
     this.onRetry,
     this.error,
   });
@@ -56,8 +54,6 @@ class NgEasytierSetupForm extends StatelessWidget {
   final VoidCallback onConnect;
   final VoidCallback onCancel;
   final EasytierNodeStatus? nodeStatus;
-  final bool canContinue;
-  final VoidCallback? onContinue;
   final VoidCallback? onRetry;
   final String? error;
 
@@ -249,14 +245,6 @@ class NgEasytierSetupForm extends StatelessWidget {
               busy: busy,
               onPressed: busy ? null : onConnect,
             ),
-            if (canContinue && onContinue != null) ...[
-              const SizedBox(height: 8),
-              NgPrimaryButton(
-                key: const Key('easytier-setup-continue'),
-                label: l.ng_continue_to_sign_in,
-                onPressed: busy ? null : onContinue,
-              ),
-            ],
           ],
           TextButton(
             key: const Key('easytier-setup-cancel'),

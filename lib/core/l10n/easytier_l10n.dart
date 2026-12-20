@@ -47,7 +47,8 @@ extension EasytierAppLocalizations on AppLocalizations {
   String get easytier_status => _zh ? '节点状态' : 'Node status';
   String get easytier_retry => _zh ? '重试启动' : 'Retry start';
   String get easytier_cancel => _zh ? '取消' : 'Cancel';
-  String get easytier_connect => _zh ? '连接' : 'Connect';
+  String get easytier_connect =>
+      _zh ? '连接 EasyTier 网络' : 'Connect EasyTier network';
   String get easytier_validation => _zh
       ? '请检查 EasyTier 配置：配置服务器地址和机器 UUID，或网络名、虚拟 IPv4 与对等节点。'
       : 'Check the EasyTier settings: config server URL and machine UUID, or network name, virtual IPv4 and peer URIs.';
