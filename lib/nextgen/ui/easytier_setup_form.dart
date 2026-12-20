@@ -239,12 +239,13 @@ class NgEasytierSetupForm extends StatelessWidget {
                   ),
                 ),
               ),
-            NgPrimaryButton(
-              key: const Key('easytier-setup-connect'),
-              label: busy ? l.ng_connecting : l.easytier_connect,
-              busy: busy,
-              onPressed: busy ? null : onConnect,
-            ),
+            if (!isConfigServer)
+              NgPrimaryButton(
+                key: const Key('easytier-setup-connect'),
+                label: busy ? l.ng_connecting : l.easytier_connect,
+                busy: busy,
+                onPressed: busy ? null : onConnect,
+              ),
           ],
           TextButton(
             key: const Key('easytier-setup-cancel'),

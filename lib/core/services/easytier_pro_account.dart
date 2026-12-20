@@ -63,6 +63,19 @@ final class EasytierProClient {
   static const String _grantType =
       'urn:ietf:params:oauth:grant-type:device_code';
 
+  /// A keep-alive socket often dies while the app sits in the background
+  /// (browser sign-in); retry once so the first request after resume does not
+  /// surface as a failed login.
+  Future<http.Response> _send(
+    Future<http.Response> Function(http.Client client) call,
+  ) async {
+    try {
+      return await call(_http);
+    } catch (_) {
+      return await call(_http);
+    }
+  }
+
   dynamic _decode(http.Response response) {
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw EasytierProException('http_${response.statusCode}');
@@ -81,12 +94,14 @@ final class EasytierProClient {
   }
 
   Future<EasytierProDeviceLogin> startDeviceLogin() async {
-    final response = await _http.post(
-      Uri.parse('$baseUrl/api/v1/auth/device'),
-      body: <String, String>{
-        'client_id': '',
-        'scope': 'openid profile email',
-      },
+    final response = await _send(
+      (client) => client.post(
+        Uri.parse('$baseUrl/api/v1/auth/device'),
+        body: <String, String>{
+          'client_id': '',
+          'scope': 'openid profile email',
+        },
+      ),
     );
     final json = await _json(response);
     final deviceCode = json['device_code'];
@@ -108,13 +123,15 @@ final class EasytierProClient {
 
   /// Returns the access token, or null while authorization is pending.
   Future<String?> pollToken(String deviceCode) async {
-    final response = await _http.post(
-      Uri.parse('$baseUrl/api/v1/auth/device/token'),
-      body: <String, String>{
-        'grant_type': _grantType,
-        'device_code': deviceCode,
-        'client_id': '',
-      },
+    final response = await _send(
+      (client) => client.post(
+        Uri.parse('$baseUrl/api/v1/auth/device/token'),
+        body: <String, String>{
+          'grant_type': _grantType,
+          'device_code': deviceCode,
+          'client_id': '',
+        },
+      ),
     );
     if (response.statusCode >= 200 && response.statusCode < 300) {
       final json = await _json(response);
@@ -147,11 +164,13 @@ final class EasytierProClient {
   }
 
   Future<dynamic> _getAny(String path, {String? bearer}) async {
-    final response = await _http.get(
-      Uri.parse('$baseUrl$path'),
-      headers: <String, String>{
-        if (bearer != null) 'authorization': 'Bearer $bearer',
-      },
+    final response = await _send(
+      (client) => client.get(
+        Uri.parse('$baseUrl$path'),
+        headers: <String, String>{
+          if (bearer != null) 'authorization': 'Bearer $bearer',
+        },
+      ),
     );
     return _decode(response);
   }
@@ -170,13 +189,15 @@ final class EasytierProClient {
     Map<String, Object?> body, {
     required String bearer,
   }) async {
-    final response = await _http.post(
-      Uri.parse('$baseUrl$path'),
-      headers: <String, String>{
-        'authorization': 'Bearer $bearer',
-        'content-type': 'application/json',
-      },
-      body: jsonEncode(body),
+    final response = await _send(
+      (client) => client.post(
+        Uri.parse('$baseUrl$path'),
+        headers: <String, String>{
+          'authorization': 'Bearer $bearer',
+          'content-type': 'application/json',
+        },
+        body: jsonEncode(body),
+      ),
     );
     return _json(response);
   }
@@ -287,9 +308,11 @@ final class EasytierProClient {
   /// nodes as plain-text URIs (one per line), e.g. udp://114.66.54.139:11010.
   Future<List<String>> _resolvePeers(String tenantId) async {
     try {
-      final response = await _http.get(
-        Uri.parse(
-          '$baseUrl/api/v1/peer-resolve/user/${Uri.encodeComponent(tenantId)}',
+      final response = await _send(
+        (client) => client.get(
+          Uri.parse(
+            '$baseUrl/api/v1/peer-resolve/user/${Uri.encodeComponent(tenantId)}',
+          ),
         ),
       );
       if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -495,7 +518,14 @@ final class EasytierProLoginController extends ChangeNotifier
         notifyListeners();
         return;
       }
-      session = await _client.complete(token);
+      try {
+        session = await _client.complete(token);
+      } catch (e) {
+        error = e is EasytierProException ? e.code : 'account_failed';
+        busy = false;
+        notifyListeners();
+        return;
+      }
       busy = false;
       notifyListeners();
     } on EasytierProException catch (e) {

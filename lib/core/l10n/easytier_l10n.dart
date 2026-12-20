@@ -19,12 +19,8 @@ extension EasytierAppLocalizations on AppLocalizations {
       ? '当前版本未包含 EasyTier 原生支持，连接保持不变。'
       : 'Native EasyTier support is not present in this build. The connection remains unchanged.';
   String get easytier_mode => _zh ? '接入方式' : 'Join mode';
-  String get easytier_mode_config_server => _zh
-      ? 'EasyTier Pro 配置服务器'
-      : 'EasyTier Pro config server';
-  String get easytier_mode_manual => _zh
-      ? '网络名 + 密钥'
-      : 'Network name + secret';
+  String get easytier_mode_config_server => _zh ? '自动登录' : 'Auto sign-in';
+  String get easytier_mode_manual => _zh ? '密钥登录' : 'Key sign-in';
   String get easytier_config_server => _zh ? '配置服务器地址' : 'Config server URL';
   String get easytier_config_server_hint =>
       'tcp://et-web.console.easytier.net:22020/etk_...';
@@ -70,8 +66,7 @@ extension EasytierAppLocalizations on AppLocalizations {
   String get easytier_manual_hint => _zh
       ? '也可以不用登录，直接手动填写下面的配置服务器地址。'
       : 'Or fill in the config server below without signing in.';
-  String get easytier_pro_login =>
-      _zh ? '网页登录 EasyTier Pro（自动填入）' : 'Sign in to EasyTier Pro (auto-fill)';
+  String get easytier_pro_login => _zh ? '自动登录' : 'Auto sign-in';
   String get easytier_pro_login_waiting => _zh
       ? '请在浏览器中打开下面的链接并完成登录，登录后会自动填入并连接：'
       : 'Open this link in a browser and sign in; the settings fill in automatically:';
