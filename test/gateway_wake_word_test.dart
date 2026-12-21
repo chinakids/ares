@@ -346,6 +346,47 @@ void main() {
     },
   );
 
+  test(
+    'client capture drops the gateway host input-device hint',
+    () async {
+      const hostHint =
+          "Wake-word input device could not be resolved: No module named 'sounddevice'";
+      final gateway = _FakeTransport(
+        status: const {
+          'available': true,
+          'enabled': false,
+          'listening': false,
+          'capture': 'client',
+          'hint': hostHint,
+        },
+      );
+      final pcm = _FakePcmSource();
+      final controller = _controller(gateway, pcm);
+      addTearDown(() {
+        controller.dispose();
+        gateway.dispose();
+        pcm.dispose();
+      });
+
+      final state = await controller.refreshStatus();
+      expect(state.capture, 'client');
+      expect(state.hint, isEmpty);
+      expect(state.notice, isEmpty);
+
+      // A server-side capture still needs the host mic, so its hint stays.
+      gateway.status = const {
+        'available': true,
+        'enabled': false,
+        'listening': false,
+        'capture': 'local',
+        'hint': hostHint,
+      };
+      final local = await controller.refreshStatus();
+      expect(local.hint, hostHint);
+      expect(local.notice, hostHint);
+    },
+  );
+
   test('shared controllers are keyed by connection and removed on dispose', () {
     final gateway = _FakeTransport();
     final pcm = _FakePcmSource();

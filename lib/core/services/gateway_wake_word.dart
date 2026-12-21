@@ -450,6 +450,21 @@ String formatWakeRefusalReason(
   };
 }
 
+bool _isClientCaptureMode(String capture) {
+  final mode = capture.trim().toLowerCase();
+  return mode == 'client' || mode == 'remote' || mode == 'external';
+}
+
+/// `wake.status` reports the gateway host's PortAudio input device even when
+/// capture is client-side (the phone streams PCM through `wake.feed`). On a
+/// mic-less host that shows a permanent "input device could not be resolved"
+/// error for a device the armed wake word never uses, so drop that hint.
+String _clientCaptureHint(String hint, String capture) {
+  if (!_isClientCaptureMode(capture)) return hint;
+  const prefix = 'Wake-word input device could not be resolved';
+  return hint.startsWith(prefix) ? '' : hint;
+}
+
 String _noticeFromPayload(
   Map<String, dynamic> data, {
   String? fallbackOwnerSurface,
@@ -1278,11 +1293,15 @@ class GatewayWakeWordController extends ChangeNotifier {
         : rawDevice is Map
         ? WakeServerInputDevice.fromJson(Map<String, dynamic>.from(rawDevice))
         : null;
-    final hint = status['hint']?.toString().trim() ?? '';
+    final capture = status['capture']?.toString() ?? _state.capture;
+    final hint = _clientCaptureHint(
+      status['hint']?.toString().trim() ?? '',
+      capture,
+    );
     final notice = (listening && !silent)
         ? ''
         : _noticeFromPayload(
-            status,
+            hint.isEmpty ? {...status, 'hint': ''} : {...status, 'hint': hint},
             fallbackOwnerSurface: status['owner_surface']?.toString(),
           );
     _setState(
@@ -1294,7 +1313,7 @@ class GatewayWakeWordController extends ChangeNotifier {
         audioSilent: silent,
         phrase: phrase.isEmpty ? _state.phrase : phrase,
         provider: status['provider']?.toString() ?? _state.provider,
-        capture: status['capture']?.toString() ?? _state.capture,
+        capture: capture,
         configuredSurface:
             status['configured_surface']?.toString() ??
             _state.configuredSurface,
@@ -1362,6 +1381,10 @@ class GatewayWakeWordController extends ChangeNotifier {
 
     await _stopClientCapture();
     final reason = result['reason']?.toString();
+    final hint = _clientCaptureHint(
+      result['hint']?.toString().trim() ?? '',
+      capture,
+    );
     _setState(
       _state.copyWith(
         available: reason == 'unavailable' ? false : _state.available,
@@ -1373,9 +1396,9 @@ class GatewayWakeWordController extends ChangeNotifier {
         ownedByCaller: false,
         capture: capture,
         reason: reason,
-        hint: result['hint']?.toString().trim() ?? '',
+        hint: hint,
         notice: _noticeFromPayload(
-          result,
+          hint.isEmpty ? {...result, 'hint': ''} : {...result, 'hint': hint},
           fallbackOwnerSurface: _state.ownerSurface,
         ),
         clientCaptureActive: false,
