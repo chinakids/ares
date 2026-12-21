@@ -53,6 +53,23 @@ final class EasytierConnectionSettings {
       .where((peer) => peer.isNotEmpty)
       .toList(growable: false);
 
+  /// Peers handed to the embedded node. Every `udp://` peer also gets a
+  /// `tcp://` sibling for the same endpoint so a network that blocks or
+  /// throttles UDP still brings the overlay up over TCP (the core keeps
+  /// whichever path works). The stored/UI string stays what the owner entered.
+  List<String> get nativePeerList {
+    final peers = peerList;
+    final seen = peers.toSet();
+    final expanded = <String>[...peers];
+    for (final peer in peers) {
+      final uri = Uri.tryParse(peer);
+      if (uri == null || uri.scheme.toLowerCase() != 'udp') continue;
+      final tcp = 'tcp://${uri.authority}${uri.path}';
+      if (seen.add(tcp)) expanded.add(tcp);
+    }
+    return expanded;
+  }
+
   Map<String, Object> toJson() => <String, Object>{
     'enabled': enabled,
     'mode': mode,
@@ -77,7 +94,7 @@ final class EasytierConnectionSettings {
     'network_secret': networkSecret,
     'hostname': hostname,
     'ipv4': ipv4,
-    'peers': peerList,
+    'peers': nativePeerList,
   };
 
   factory EasytierConnectionSettings.fromJson(Map<String, dynamic> json) {

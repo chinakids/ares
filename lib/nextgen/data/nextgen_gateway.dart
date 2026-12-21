@@ -1214,6 +1214,18 @@ class NextGenGateway extends ChangeNotifier {
     start();
   }
 
+  /// Returns from the background or a screen unlock: a socket that has been
+  /// silent past [threshold] is treated as half-open and torn down now, so the
+  /// loop reconnects immediately instead of waiting for the heartbeat tick.
+  /// Returns true when the stale socket was closed.
+  bool probeIfStale({Duration threshold = const Duration(seconds: 10)}) {
+    final ws = _ws;
+    if (_disposed || ws == null || !ws.isConnected) return false;
+    if (ws.inboundSilence < threshold) return false;
+    ws.close();
+    return true;
+  }
+
   /// Skips the current backoff wait, or restarts after a failure.
   void retry() {
     if (!_running) {
@@ -1350,10 +1362,13 @@ class NextGenGateway extends ChangeNotifier {
         await closed.future;
         _forgetSocket();
         if (!_running || _disposed) return;
+        // A connection that stayed up a few seconds is healthy: reset the
+        // backoff so a flapping link does not escalate to 30s waits. (Was 30s,
+        // which let brief drops accumulate the full backoff ladder.)
         final held =
             _connectedAt != null &&
             DateTime.now().difference(_connectedAt!) >
-                const Duration(seconds: 30);
+                const Duration(seconds: 5);
         if (held) _attempt = 0;
         await _backoffWait(ngL.ng_connection_lost);
       } on _Retry catch (e) {

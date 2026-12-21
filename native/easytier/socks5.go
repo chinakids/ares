@@ -21,6 +21,10 @@ type socks5Server struct {
 	username string
 	password string
 	dial     func(ctx context.Context, address string) (net.Conn, error)
+	// ready reports whether the overlay already has a route to address. When
+	// set, a CONNECT waits for it instead of starting the first dial against a
+	// route-less overlay, where it can burn the whole attempt timeout.
+	ready func(ctx context.Context, address string) bool
 }
 
 func (s *socks5Server) serve(listener net.Listener) {
@@ -35,17 +39,33 @@ func (s *socks5Server) serve(listener net.Listener) {
 
 func (s *socks5Server) dialWithRetry(address string, budget time.Duration) (net.Conn, error) {
 	deadline := time.Now().Add(budget)
+	waitingRoute := s.ready != nil
+	var lastErr error
 	for {
-		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		if waitingRoute {
+			readyCtx, readyCancel := context.WithTimeout(context.Background(), time.Second)
+			ready := s.ready(readyCtx, address)
+			readyCancel()
+			if !ready {
+				if time.Now().After(deadline) {
+					return nil, errors.New("overlay route not ready")
+				}
+				time.Sleep(150 * time.Millisecond)
+				continue
+			}
+			waitingRoute = false
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		remote, err := s.dial(ctx, address)
 		cancel()
 		if err == nil {
 			return remote, nil
 		}
+		lastErr = err
 		if time.Now().After(deadline) {
-			return nil, err
+			return nil, lastErr
 		}
-		time.Sleep(400 * time.Millisecond)
+		time.Sleep(150 * time.Millisecond)
 	}
 }
 

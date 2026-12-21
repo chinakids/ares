@@ -6,10 +6,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/netip"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -135,4 +137,58 @@ func TestManualModeSOCKS5(t *testing.T) {
 		t.Fatal("empty response through SOCKS5")
 	}
 	t.Logf("response: %q", string(body))
+}
+
+func TestDialWithRetryWaitsForRoute(t *testing.T) {
+	readyAt := time.Now().Add(300 * time.Millisecond)
+	var dials atomic.Int32
+	server := &socks5Server{
+		ready: func(context.Context, string) bool {
+			return !time.Now().Before(readyAt)
+		},
+		dial: func(context.Context, string) (net.Conn, error) {
+			if dials.Add(1) == 1 {
+				return nil, errors.New("first attempt fails")
+			}
+			left, right := net.Pipe()
+			go func() {
+				_, _ = io.Copy(io.Discard, right)
+				_ = right.Close()
+			}()
+			return left, nil
+		},
+	}
+	start := time.Now()
+	conn, err := server.dialWithRetry("10.144.0.4:9119", 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if dials.Load() != 2 {
+		t.Fatalf("dials = %d, want 2", dials.Load())
+	}
+	if elapsed := time.Since(start); elapsed < 300*time.Millisecond || elapsed > 2*time.Second {
+		t.Fatalf("elapsed = %v, want route wait plus one quick retry", elapsed)
+	}
+}
+
+func TestDialWithRetryGivesUpWhenRouteNeverArrives(t *testing.T) {
+	var dials atomic.Int32
+	server := &socks5Server{
+		ready: func(context.Context, string) bool { return false },
+		dial: func(context.Context, string) (net.Conn, error) {
+			dials.Add(1)
+			return nil, errors.New("should not dial")
+		},
+	}
+	start := time.Now()
+	if _, err := server.dialWithRetry("10.144.0.4:9119", 300*time.Millisecond); err == nil {
+		t.Fatal("expected route timeout")
+	}
+	if dials.Load() != 0 {
+		t.Fatalf("dialed %d times without a route", dials.Load())
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("elapsed = %v, want budget-bounded", elapsed)
+	}
 }

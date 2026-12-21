@@ -668,11 +668,12 @@ class WsClient {
   final Map<String, String> _customHeaders;
   final TlsClientFactory _tlsClientFactory;
 
-  /// Keepalive cadence mirroring the desktop client
-  /// (`apps/shared/src/json-rpc-channel.ts` DEFAULT_HEARTBEAT_*): a
-  /// `gateway.ping` every 15s, dead-socket verdict after 45s of silence.
-  static const defaultHeartbeatInterval = Duration(seconds: 15);
-  static const defaultHeartbeatDeadline = Duration(seconds: 45);
+  /// Keepalive cadence (tighter than the desktop client's 15s/45s so a
+  /// half-open socket left by a phone sleep or network switch is declared dead
+  /// in ~25s instead of ~45s): a `gateway.ping` every 10s, dead-socket verdict
+  /// after 25s of silence.
+  static const defaultHeartbeatInterval = Duration(seconds: 10);
+  static const defaultHeartbeatDeadline = Duration(seconds: 25);
 
   /// Bound on the folded `client.hello` handshake (and its fallback
   /// `client.capabilities`), matching Desktop's `REPLAY_REQUEST_TIMEOUT_MS`
@@ -3270,6 +3271,15 @@ class WsClient {
   }
 
   bool get isConnected => _connected;
+
+  /// Time since the last inbound frame (any message or heartbeat pong). A
+  /// connected socket silent longer than the heartbeat deadline is half-open;
+  /// callers can probe it instead of waiting for the next heartbeat tick.
+  Duration get inboundSilence {
+    if (!_connected || _lastLivenessMs == 0) return Duration.zero;
+    final ms = DateTime.now().millisecondsSinceEpoch - _lastLivenessMs;
+    return Duration(milliseconds: ms < 0 ? 0 : ms);
+  }
 
   /// Close the connection.
   void close() {

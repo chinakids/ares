@@ -134,6 +134,30 @@ void main() {
       expect(config['network_secret'], 'secret');
     });
 
+    test('udp peers get a tcp sibling for the embedded node only', () {
+      const settings = EasytierConnectionSettings(
+        enabled: true,
+        mode: EasytierMode.configServer,
+        machineId: '11111111-2222-4333-8444-555555555555',
+        peers: 'udp://114.66.54.139:11010\ntcp://114.66.54.139:11010',
+      );
+      // The UI/stored list stays as entered; the native payload adds the TCP
+      // fallback for the udp-only default peer.
+      expect(settings.peerList, <String>[
+        'udp://114.66.54.139:11010',
+        'tcp://114.66.54.139:11010',
+      ]);
+      const udpOnly = EasytierConnectionSettings(
+        enabled: true,
+        mode: EasytierMode.configServer,
+        machineId: '11111111-2222-4333-8444-555555555555',
+      );
+      expect(udpOnly.toNativeConfig()['peers'], <String>[
+        'udp://114.66.54.139:11010',
+        'tcp://114.66.54.139:11010',
+      ]);
+    });
+
     test('json round trip', () {
       final decoded = EasytierConnectionSettings.fromJson(_manual.toJson());
       expect(decoded.toJson(), _manual.toJson());

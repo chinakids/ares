@@ -562,7 +562,11 @@ class _NgMainPageState extends State<_NgMainContent>
     if (_foreground) {
       _sessions?.currentId = _plainChatVisible ? chat?.storedId : null;
       final scope = NgScope.of(context);
-      if (!scope.gateway.state.isConnected) scope.gateway.retry();
+      if (!scope.gateway.state.isConnected) {
+        scope.gateway.retry();
+      } else {
+        scope.gateway.probeIfStale();
+      }
       unawaited(_sessions?.refresh());
       _sidebarAgents?.onAppResumed();
     }

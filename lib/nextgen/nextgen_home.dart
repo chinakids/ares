@@ -202,6 +202,7 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
     nextGenOpenRequest.addListener(_onOpenRequest);
     nextGenNotificationAnswer.addListener(_onNotificationAnswer);
     nextGenConnectionRequest.addListener(_onConnectionRequest);
+    EasytierRuntime.instance.addListener(_onEasytierRuntimeState);
     LocalCloudBackgroundController.instance.addListener(
       _syncLocalBackgroundWork,
     );
@@ -215,6 +216,19 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
       unawaited(AgentBubblesPrefs.instance.load());
     }
     unawaited(_reload());
+  }
+
+  /// The embedded EasyTier node restarted (watchdog or resume): wake a gateway
+  /// parked in its reconnect backoff instead of letting it wait out the 30s
+  /// cap after the transport is healthy again.
+  void _onEasytierRuntimeState() {
+    if (!mounted) return;
+    final gateway = _gateway;
+    if (gateway == null || gateway.isDisposed) return;
+    if (!gateway.connection.easytierEnabled) return;
+    if (gateway.state.phase == NgConnectionPhase.reconnecting) {
+      gateway.retry();
+    }
   }
 
   @override
@@ -240,6 +254,13 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
       final gateway = _gateway;
       if (gateway != null && gateway.connection.isLocalDevice) {
         unawaited(_recoverLocalRuntime(gateway, explicit: false));
+      }
+      if (gateway != null && !gateway.isDisposed) {
+        if (!gateway.state.isConnected) {
+          gateway.retry();
+        } else {
+          gateway.probeIfStale();
+        }
       }
       if (state == AppLifecycleState.resumed) {
         unawaited(_freeModelsMonitor.checkOnResumeIfStale());
@@ -689,6 +710,7 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
     nextGenOpenRequest.removeListener(_onOpenRequest);
     nextGenNotificationAnswer.removeListener(_onNotificationAnswer);
     nextGenConnectionRequest.removeListener(_onConnectionRequest);
+    EasytierRuntime.instance.removeListener(_onEasytierRuntimeState);
     LocalCloudBackgroundController.instance.removeListener(
       _syncLocalBackgroundWork,
     );

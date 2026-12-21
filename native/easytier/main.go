@@ -162,6 +162,47 @@ func virtualIPv4(ctx context.Context, instance *corehost.Instance) string {
 	return info.GetIpv4Addr()
 }
 
+// overlayRouteReady reports whether the instance routing table already has an
+// entry covering address. Dialing before the first peer route is installed can
+// hang until the whole attempt timeout, so the SOCKS listener waits for it.
+func overlayRouteReady(ctx context.Context, instance *corehost.Instance, address string) bool {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return true
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil || !ip.Is4() {
+		// Only overlay IPv4 literals are gated; anything else lets Dial decide.
+		return true
+	}
+	routes, err := instance.ListRoute(ctx)
+	if err != nil {
+		return false
+	}
+	for _, route := range routes {
+		if route == nil || route.NextHopPeerId == 0 ||
+			route.Ipv4Addr == nil || route.Ipv4Addr.Address == nil {
+			continue
+		}
+		raw := route.Ipv4Addr.Address.Addr
+		addr := netip.AddrFrom4([4]byte{
+			byte(raw >> 24), byte(raw >> 16), byte(raw >> 8), byte(raw),
+		})
+		bits := int(route.Ipv4Addr.NetworkLength)
+		if bits < 0 || bits > 32 {
+			continue
+		}
+		prefix, err := addr.Prefix(bits)
+		if err != nil {
+			continue
+		}
+		if prefix.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
 func waitRunning(ctx context.Context, deadline time.Duration) (*corehost.Instance, error) {
 	until := time.Now().Add(deadline)
 	for {
@@ -308,6 +349,9 @@ func start(configJSON string) startResult {
 		password: cred,
 		dial: func(dialCtx context.Context, address string) (net.Conn, error) {
 			return instance.Dial(dialCtx, "tcp4", address)
+		},
+		ready: func(readyCtx context.Context, address string) bool {
+			return overlayRouteReady(readyCtx, instance, address)
 		},
 	}
 	processNode.proxy = ln

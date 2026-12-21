@@ -641,7 +641,7 @@ void main() {
       );
     });
 
-    testWidgets('plain HTTP on the home network: sign in on the computer', (
+    testWidgets('plain HTTP on the home network can sign in here', (
       tester,
     ) async {
       _size(tester, const Size(400, 1000));
@@ -652,6 +652,38 @@ void main() {
             connection: _connection,
             client: DashboardClient(
               host: '192.168.1.20',
+              port: 9120,
+              proxied: true,
+              httpClient: MockClient(core.handle),
+            ),
+            onFinished: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // A LAN/VPN origin is trusted for plain HTTP, so the OAuth flow runs in
+      // the app instead of falling back to signing in on the computer.
+      expect(
+        find.byKey(const ValueKey('ng-first-run-nous-on-computer')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('ng-first-run-nous-sign-in')),
+        findsOne,
+      );
+    });
+
+    testWidgets('plain HTTP on a public host: sign in on the computer', (
+      tester,
+    ) async {
+      _size(tester, const Size(400, 1000));
+      final core = _Core();
+      await tester.pumpWidget(
+        _app(
+          NgFirstRunAfterConnect(
+            connection: _connection,
+            client: DashboardClient(
+              host: 'hermes.example',
               port: 9120,
               proxied: true,
               httpClient: MockClient(core.handle),
