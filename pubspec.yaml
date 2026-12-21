@@ -14,7 +14,6 @@ dependencies:
   intl: ^0.20.2
 
   # UI
-  cupertino_icons: ^2.0.0
   flutter_markdown: ^0.7.6
   markdown: ^7.4.0
   html: 0.15.8 # Already locked; MIT. Inert preview DOM, not a script engine.
@@ -120,7 +119,6 @@ flutter:
     - assets/
     - assets/providers/
     - assets/local_models/
-    - assets/icon/ares_mark_black.png
     - assets/icon/aya_mark.png
     - assets/icon/ares_mark_white.png
     - LICENSE

@@ -10,8 +10,8 @@ import 'sessions_sidebar.dart';
 import 'widgets.dart';
 
 /// The black-on-white Ares mark (transparent background, black art).
-/// The pre-AYA black-on-white Ares mark; kept for classic/legacy callers.
-const ngBrandMarkAsset = 'assets/icon/ares_mark_black.png';
+/// The pre-AYA Ares mark (white art); kept for the provider logo list.
+const ngBrandMarkAsset = 'assets/icon/ares_mark_white.png';
 
 /// The AYA mark used on the new-chat screen: a full-bleed illustration that
 /// is clipped to a rounded square instead of black art on a white tile.

@@ -36,7 +36,6 @@ class MainActivity : FlutterActivity() {
     private var attachmentPdfPreview: AttachmentPdfPreview? = null
     private var attachmentFileSaver: AttachmentFileSaver? = null
     private var androidUserCaStore: AndroidUserCaStore? = null
-    private var handsFreeVoice: HandsFreeVoicePlugin? = null
     private var localRuntimeBridge: LocalRuntimeBridgeHandle? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -132,7 +131,6 @@ class MainActivity : FlutterActivity() {
         MobilePushPlugin.install(flutterEngine)
         if (!BuildConfig.PARKED_AUTOMOTIVE) {
             AutoMessagingPlugin.install(flutterEngine)
-            handsFreeVoice = HandsFreeVoicePlugin.install(flutterEngine)
         }
         localRuntimeBridge?.detach(isFinishing = false)
         localRuntimeBridge = LocalRuntimeHost.install(this, flutterEngine)
@@ -261,7 +259,6 @@ class MainActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         WindowViewport.refresh(window.decorView)
-        handsFreeVoice?.setForeground(true)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -270,7 +267,6 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onPause() {
-        handsFreeVoice?.setForeground(false)
         super.onPause()
     }
 
@@ -281,8 +277,6 @@ class MainActivity : FlutterActivity() {
         deepLinkReady = false
         androidUserCaStore?.close()
         androidUserCaStore = null
-        handsFreeVoice?.setForeground(false)
-        handsFreeVoice = null
         localRuntimeBridge?.detach(isFinishing = isFinishing)
         localRuntimeBridge = null
         super.cleanUpFlutterEngine(flutterEngine)
@@ -300,7 +294,6 @@ class MainActivity : FlutterActivity() {
         recordingScreenOwners.clear()
         keepAwakeOwners.clear()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        handsFreeVoice?.setForeground(false)
         attachmentPdfPreview?.close()
         attachmentPdfPreview = null
         attachmentFileSaver?.close()

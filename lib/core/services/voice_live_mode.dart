@@ -15,6 +15,14 @@ import 'gpt_live_conversation.dart';
 /// the host reports `available: false` (for instance, no OpenAI key on the
 /// gateway host), [effectiveMode] falls back to `'chained'` while preserving
 /// [unavailableReason] so the UI can explain why.
+/// Whether the GPT-Live (WebRTC) engine is compiled into this build. Slim
+/// builds set `ARES_GPT_LIVE=false` and drop the peerconnection library, so
+/// the mode selector hides GPT-Live and the controller stays on chained voice.
+const bool aresGptLiveCompiled = bool.fromEnvironment(
+  'ARES_GPT_LIVE',
+  defaultValue: true,
+);
+
 class VoiceLiveModeController extends ChangeNotifier {
   VoiceLiveModeController({
     required this.connectionId,
@@ -101,19 +109,19 @@ class VoiceLiveModeController extends ChangeNotifier {
   String get selectedMode => _status?.isLive == true ? 'gpt-live' : 'chained';
 
   /// Whether the gateway host can actually open a GPT-Live session.
-  bool get liveAvailable => _status?.available == true;
+  bool get liveAvailable => aresGptLiveCompiled && _status?.available == true;
 
   /// Effective mode used by the composer: falls back to `'chained'` whenever
-  /// GPT-Live is unavailable on the host.
+  /// GPT-Live is unavailable on the host or not compiled into this build.
   String get effectiveMode =>
-      (_status?.isLive == true && _status?.available == true)
+      (aresGptLiveCompiled && _status?.isLive == true && _status?.available == true)
       ? 'gpt-live'
       : 'chained';
 
   /// True when the profile requested `'gpt-live'` on the gateway, but the host
   /// reported `available: false` so the client fell back to `'chained'`.
   bool get fellBackToChained =>
-      _status?.isLive == true && _status?.available != true;
+      aresGptLiveCompiled && _status?.isLive == true && _status?.available != true;
 
   /// Host-supplied reason why GPT-Live is unavailable, if any.
   String? get unavailableReason {

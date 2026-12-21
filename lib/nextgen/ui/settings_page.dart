@@ -29,6 +29,7 @@ import '../../core/services/server_profile_switcher.dart';
 import '../../core/widgets/server_profile_sheet.dart';
 import '../data/connection_check.dart';
 import '../../core/widgets/gateway_wake_controls.dart';
+import '../../core/services/tailnet_native.dart';
 import '../../core/services/tailnet_runtime.dart';
 import '../../core/services/easytier_runtime.dart';
 import '../../core/widgets/tailnet_connection_card.dart';
@@ -907,7 +908,7 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
             ),
             // After Sidebar shortcuts: also last, for the same reason.
             ngSidebarAttentionFirstSettingsItem(scope.prefs),
-            if (!conn.isLocalDevice)
+            if (!conn.isLocalDevice && tailnetNativeBuildEnabled)
               SettingsItem(
                 id: 'ng.tailscale',
                 category: SettingsCategory.connections,

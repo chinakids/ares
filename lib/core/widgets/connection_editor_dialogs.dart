@@ -9,6 +9,7 @@ import '../l10n/l10n.dart';
 import '../models/client_certificate.dart';
 import '../services/client_certificate_service.dart';
 import '../services/connection_manager.dart';
+import '../services/tailnet_native.dart';
 import '../services/gateway_headers.dart';
 import '../theme/hermes_theme.dart';
 import 'tailnet_connection_card.dart';
@@ -1445,10 +1446,11 @@ class _LegacyConnectionEditorDialogState
               ),
             ],
             if (widget.initialConnection case final tailnetConnection?) ...[
-              TailnetConnectionCard(
-                connection: tailnetConnection,
-                connectionManager: widget.connManager,
-              ),
+              if (tailnetNativeBuildEnabled)
+                TailnetConnectionCard(
+                  connection: tailnetConnection,
+                  connectionManager: widget.connManager,
+                ),
               EasytierConnectionCard(
                 connection: tailnetConnection,
                 connectionManager: widget.connManager,

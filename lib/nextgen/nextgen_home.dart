@@ -28,6 +28,7 @@ import '../core/services/notification_approval_authority.dart';
 import '../core/services/notification_prefs.dart';
 import '../core/services/provider_oauth_flow_store.dart';
 import '../core/services/server_profile_switcher.dart';
+import '../core/services/tailnet_native.dart';
 import '../core/services/tailnet_runtime.dart';
 import '../core/services/easytier_runtime.dart';
 import '../core/services/turn_notification_service.dart';
@@ -1639,7 +1640,7 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
                           connectionManager: _manager,
                           onConnectionChanged: _tailnetConnectionChanged,
                         )
-                      else
+                      else if (tailnetNativeBuildEnabled)
                         TailnetConnectionCard(
                           key: ValueKey('ng-tailnet-card-${connection.id}'),
                           connection: connection,

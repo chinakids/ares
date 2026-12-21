@@ -171,14 +171,15 @@ class VoiceEngineSettingsPanel extends StatelessWidget {
               enabled: !busy,
               onTap: () => unawaited(controller.setMode('chained')),
             ),
-            _EngineRadioRow(
-              rowKey: const ValueKey('voice-engine-gpt-live'),
-              label: l10n.voice_engine_live,
-              subtitle: liveAvailable ? null : reason,
-              selected: effective == 'gpt-live',
-              enabled: !busy && liveAvailable,
-              onTap: () => unawaited(controller.setMode('gpt-live')),
-            ),
+            if (aresGptLiveCompiled)
+              _EngineRadioRow(
+                rowKey: const ValueKey('voice-engine-gpt-live'),
+                label: l10n.voice_engine_live,
+                subtitle: liveAvailable ? null : reason,
+                selected: effective == 'gpt-live',
+                enabled: !busy && liveAvailable,
+                onTap: () => unawaited(controller.setMode('gpt-live')),
+              ),
           ],
         );
       },
