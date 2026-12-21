@@ -22,6 +22,7 @@ import 'package:http/http.dart' as http;
 
 import 'connection_manager.dart';
 import 'hermes_sign_in.dart';
+import '../utils/private_host.dart';
 
 /// Matches `hermes_cli/cloud_agents/portal.py::_AGENT_ID`.
 final RegExp _cloudAgentIdPattern = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
@@ -67,8 +68,7 @@ Uri? parseAllowedCloudDashboardUrl(Object? raw) {
   if (uri == null || !uri.hasScheme || uri.host.isEmpty) return null;
   final scheme = uri.scheme.toLowerCase();
   final host = uri.host.toLowerCase();
-  final loopback = host == '127.0.0.1' || host == 'localhost' || host == '::1';
-  if (scheme != 'https' && !(scheme == 'http' && loopback)) return null;
+  if (!isTrustedPrivateSchemeHost(scheme, host)) return null;
   if (uri.userInfo.isNotEmpty ||
       uri.authority.contains('@') ||
       uri.hasQuery ||

@@ -71,7 +71,7 @@ Uri? _cloudAddress(Object? raw) {
   // path traversal or fragments returned by a remote directory.
   final url = Uri.tryParse(text);
   if (url == null ||
-      !text.startsWith('https://') ||
+      !isTrustedPrivateOrigin(url) ||
       url.host.isEmpty ||
       url.userInfo.isNotEmpty ||
       url.authority.contains('@') ||

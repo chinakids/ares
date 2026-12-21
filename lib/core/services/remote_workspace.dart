@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:unorm_dart/unorm_dart.dart' as unorm;
 import 'package:uuid/uuid.dart';
 
+import '../utils/private_host.dart';
 import 'bot_display_rfb.dart';
 import 'cloud_machines_service.dart';
 import 'connection_manager.dart';

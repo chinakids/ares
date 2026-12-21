@@ -25,8 +25,11 @@ import 'package:http/http.dart' as http;
 
 import '../l10n/service_strings.dart';
 import '../models/client_certificate.dart';
+import '../utils/private_host.dart';
 import 'gateway_headers.dart';
 import 'tls_client_factory.dart';
+
+export '../utils/private_host.dart' show isPrivateHost;
 
 /// Why an address isn't usable.
 enum GatewayUrlProblem { required, scheme, invalid, noHost }
@@ -149,45 +152,6 @@ class GatewayUrl {
 /// Canonical key (`scheme://host:port/prefix`) for any spelling of a base URL.
 String canonicalGatewayKey(String baseUrl) =>
     GatewayUrl.tryParse(baseUrl)?.canonical ?? baseUrl;
-
-/// Loopback, LAN and Tailscale (100.64.0.0/10, MagicDNS `.ts.net`) hosts,
-/// and local-only names.
-bool isPrivateHost(String host) {
-  var name = host.toLowerCase().trim();
-  if (name.startsWith('[')) name = name.substring(1);
-  if (name.endsWith(']')) name = name.substring(0, name.length - 1);
-  while (name.endsWith('.')) {
-    name = name.substring(0, name.length - 1);
-  }
-  const suffixes = [
-    '.ts.net',
-    '.local',
-    '.lan',
-    '.home.arpa',
-    '.internal',
-    '.localhost',
-  ];
-  if (name == 'localhost' ||
-      suffixes.any(name.endsWith) ||
-      (!name.contains('.') && !name.contains(':'))) {
-    return true;
-  }
-  if (name.contains(':')) {
-    return name == '::1' ||
-        name.startsWith('fc') ||
-        name.startsWith('fd') ||
-        name.startsWith('fe80');
-  }
-  final octets = name.split('.').map(int.tryParse).toList();
-  if (octets.length != 4 || octets.any((o) => o == null)) return false;
-  final a = octets[0]!, b = octets[1]!;
-  return a == 10 ||
-      a == 127 ||
-      (a == 172 && b >= 16 && b <= 31) ||
-      (a == 192 && b == 168) ||
-      (a == 100 && b >= 64 && b <= 127) ||
-      (a == 169 && b == 254);
-}
 
 /// The subset of the public `GET /api/status` probe the app reads.
 @immutable

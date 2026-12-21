@@ -5,6 +5,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:html/dom.dart';
+import '../utils/private_host.dart';
 import 'package:html/parser.dart' as html;
 
 /// The reader has no WebView, cookie jar, script engine, form submission,
@@ -23,8 +24,7 @@ class PreviewPolicy {
         u.host.isEmpty ||
         RegExp(r'^[^:]+://[^/?#]*@').hasMatch(address) ||
         u.authority.contains('@') ||
-        !(u.scheme == 'https' ||
-            u.scheme == 'http' && _loopback.contains(u.host)) ||
+        !isTrustedPrivateOrigin(u) ||
         u.host.endsWith('.') ||
         u.port == 0 ||
         u.port > 65535 ||

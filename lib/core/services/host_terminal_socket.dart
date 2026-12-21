@@ -74,9 +74,8 @@ extension HostTerminalSocket on DashboardClient {
   }
 }
 
-/// A workspace or host-terminal origin must be HTTPS, or plain HTTP only on
-/// loopback, with no credentials, query or fragment. Plain-HTTP LAN gateways
-/// cannot carry a host shell.
+/// A workspace or host-terminal origin must be HTTPS, or plain HTTP toward a
+/// loopback / LAN / private VPN host, with no credentials, query or fragment.
 bool secureHostTerminalOrigin(String baseUrl) {
   final base = Uri.tryParse(baseUrl);
   if (base == null ||
@@ -85,9 +84,7 @@ bool secureHostTerminalOrigin(String baseUrl) {
       base.hasFragment) {
     return false;
   }
-  const loopback = {'127.0.0.1', '::1', 'localhost'};
-  return base.scheme == 'https' ||
-      (base.scheme == 'http' && loopback.contains(base.host));
+  return isTrustedPrivateOrigin(base);
 }
 
 bool validHostTerminalId(String id) =>

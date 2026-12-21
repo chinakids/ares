@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import '../utils/private_host.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/app_localizations_en.dart';
 
@@ -392,13 +393,12 @@ void validateEndpointDraft(EndpointDraft draft) {
   }
   final uri = Uri.tryParse(draft.baseUrl.trim());
   final host = uri?.host.toLowerCase() ?? '';
-  final loopback = host == 'localhost' || host == '127.0.0.1' || host == '::1';
   if (uri == null ||
       !uri.hasScheme ||
       host.isEmpty ||
       uri.userInfo.isNotEmpty ||
       endpointQueryHasCredential(uri) ||
-      (uri.scheme != 'https' && !(uri.scheme == 'http' && loopback))) {
+      !isTrustedPrivateSchemeHost(uri.scheme, host)) {
     throw const ModelAdminException(ModelAdminFailure.endpointHttps);
   }
   final key = draft.apiKey?.trim();

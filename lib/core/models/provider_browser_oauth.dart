@@ -1,6 +1,7 @@
 /// Public, non-secret display fields for a browser PKCE session.
 library;
 
+import '../utils/private_host.dart';
 import 'provider_oauth.dart';
 
 class OAuthBrowserSession {
@@ -43,10 +44,7 @@ class OAuthBrowserSession {
   }
 }
 
-bool _loopbackHost(String host) =>
-    const {'localhost', '127.0.0.1', '::1'}.contains(host.toLowerCase());
-
-/// Provider pages are HTTPS, except an explicitly loopback-literal test/development IdP.
+/// Provider pages are HTTPS, or plain HTTP toward a loopback / LAN / private VPN host.
 Uri? safeProviderAuthorizationUrl(String value) {
   if (value.length > 16384 || value.contains(RegExp(r'[\s\x00-\x1f\x7f\\]'))) {
     return null;
@@ -59,11 +57,11 @@ Uri? safeProviderAuthorizationUrl(String value) {
       uri.hasFragment) {
     return null;
   }
-  final loopback = _loopbackHost(uri.host);
+  final private = isPrivateHost(uri.host);
   if (uri.scheme == 'http') {
-    return loopback ? uri : null;
+    return private ? uri : null;
   }
-  if (uri.scheme != 'https' || (uri.hasPort && uri.port != 443 && !loopback)) {
+  if (uri.scheme != 'https' || (uri.hasPort && uri.port != 443 && !private)) {
     return null;
   }
   return uri;

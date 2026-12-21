@@ -27,6 +27,7 @@ import 'connection_mutation_barrier.dart';
 import 'dashboard_api_client.dart';
 import 'desktop_gateway_client.dart';
 import 'hermes_sign_in.dart';
+import '../utils/private_host.dart';
 import 'tls_client_factory.dart';
 import 'main_model_route.dart';
 import 'gateway_headers.dart';
@@ -4663,8 +4664,7 @@ class DashboardClient {
   /// Remote authorization management requires TLS; loopback is for local hosts.
   OAuthTransportUnavailableReason? get providerOAuthUnavailableReason {
     final uri = Uri.parse(_baseUrl);
-    if (uri.scheme != 'https' &&
-        !{'localhost', '127.0.0.1', '::1'}.contains(uri.host)) {
+    if (!isTrustedPrivateOrigin(uri)) {
       return OAuthTransportUnavailableReason.httpsRequired;
     }
     if (!_proxied &&

@@ -1,6 +1,8 @@
 /// Public display fields only. Never retain token previews or auth-store data.
 library;
 
+import '../utils/private_host.dart';
+
 enum OAuthProviderDisabledReason { hostCliRequired }
 
 enum OAuthTransportUnavailableReason { httpsRequired, authenticationRequired }
@@ -63,16 +65,12 @@ Uri? safeProviderOAuthUrl(String value) {
   if (value.contains(RegExp(r'[\s\x00-\x1f\x7f\\]'))) return null;
   final uri = Uri.tryParse(value);
   if (uri == null) return null;
-  final loopback = const {
-    'localhost',
-    '127.0.0.1',
-    '::1',
-  }.contains(uri.host.toLowerCase());
-  if (uri.scheme != 'https' ||
+  final private = isPrivateHost(uri.host);
+  if (!isTrustedPrivateSchemeHost(uri.scheme, uri.host) ||
       !uri.hasAuthority ||
       uri.host.isEmpty ||
       uri.userInfo.isNotEmpty ||
-      (uri.hasPort && uri.port != 443 && !loopback) ||
+      (uri.scheme == 'https' && uri.hasPort && uri.port != 443 && !private) ||
       uri.hasFragment) {
     return null;
   }
