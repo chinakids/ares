@@ -214,7 +214,7 @@ void main() {
       expect(find.byKey(const ValueKey('ng-first-run-welcome')), findsOne);
       expect(find.byKey(const ValueKey('setup-brand-header')), findsOne);
       expect(find.byType(NgBrandLogo), findsOneWidget);
-      expect(find.text('ARES'), findsOneWidget);
+      expect(find.text('AYA'), findsOneWidget);
       expect(
         find.text('Your Hermes agent, on this device and everywhere you work.'),
         findsOneWidget,

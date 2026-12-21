@@ -72,7 +72,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('ARES'), findsOneWidget);
+    expect(find.text('AYA'), findsOneWidget);
     // The brand sits above the welcome title.
     final brandBottom = tester.getBottomLeft(find.byKey(_brand)).dy;
     expect(

@@ -361,7 +361,7 @@ void main() {
       expect(find.byType(NgBrandLanding), findsOneWidget);
       expect(t.takeException(), isNull);
       final semantics = t.ensureSemantics();
-      expect(find.bySemanticsLabel('Ares'), findsOneWidget);
+      expect(find.bySemanticsLabel('AYA'), findsOneWidget);
       semantics.dispose();
       await _newChat(t);
       final picker = find.byKey(const Key('nextgen-project-picker'));

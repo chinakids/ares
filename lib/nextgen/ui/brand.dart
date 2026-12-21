@@ -10,6 +10,7 @@ import 'sessions_sidebar.dart';
 import 'widgets.dart';
 
 /// The black-on-white Ares mark (transparent background, black art).
+/// The pre-AYA black-on-white Ares mark; kept for classic/legacy callers.
 const ngBrandMarkAsset = 'assets/icon/ares_mark_black.png';
 
 /// The AYA mark used on the new-chat screen: a full-bleed illustration that
@@ -33,9 +34,9 @@ class NgBrandLogo extends StatelessWidget {
   const NgBrandLogo({
     super.key,
     required this.size,
-    this.asset = ngBrandMarkAsset,
-    this.roundedImage = false,
-    this.semanticLabel = 'Ares',
+    this.asset = ngAyaMarkAsset,
+    this.roundedImage = true,
+    this.semanticLabel = 'AYA',
   });
 
   /// The white tile's side, in logical pixels.
@@ -123,7 +124,7 @@ class NgBrandLogo extends StatelessWidget {
 
 /// ARES in Classic's Cinzel, filled with a vertical silver gradient.
 class NgBrandWordmark extends StatelessWidget {
-  const NgBrandWordmark({super.key, required this.size, this.text = 'ARES'});
+  const NgBrandWordmark({super.key, required this.size, this.text = 'AYA'});
 
   /// Font size in logical pixels.
   final double size;
@@ -178,9 +179,9 @@ class NgBrandMark extends StatelessWidget {
     required this.wordSize,
     this.gap,
     this.horizontal = false,
-    this.asset = ngBrandMarkAsset,
-    this.roundedImage = false,
-    this.word = 'ARES',
+    this.asset = ngAyaMarkAsset,
+    this.roundedImage = true,
+    this.word = 'AYA',
   });
 
   final double logoSize;
@@ -198,7 +199,7 @@ class NgBrandMark extends StatelessWidget {
       size: logoSize,
       asset: asset,
       roundedImage: roundedImage,
-      semanticLabel: word == 'ARES' ? 'Ares' : word,
+      semanticLabel: word,
     );
     final mark = NgBrandWordmark(size: wordSize, text: word);
     if (horizontal) {
@@ -250,31 +251,21 @@ class NgSetupBrandHeader extends StatelessWidget {
 }
 
 /// The brand above a new chat's greeting, sized to the room it has: the
-/// stacked brand (logo 72, AYA 28) when there is space, a one-line lockup
+/// stacked brand (logo 104, AYA 32) when there is space, a one-line lockup
 /// when the keyboard is up, nothing when even that would push the greeting
 /// out of view. Never taller than the pane, so the composer stays put.
 Widget? ngNewChatBrand(double height, {double textScale = 1}) {
   // Reserve room for the sparkle, wrapping project greeting and body first.
   final greeting = 220.0 * textScale;
-  if (height >= greeting + 165) {
-    return const NgBrandMark(
-      logoSize: 72,
-      wordSize: 28,
-      gap: 12,
-      asset: ngAyaMarkAsset,
-      roundedImage: true,
-      word: 'AYA',
-    );
+  if (height >= greeting + 205) {
+    return const NgBrandMark(logoSize: 104, wordSize: 32, gap: 14);
   }
-  if (height >= greeting + 72) {
+  if (height >= greeting + 88) {
     return const NgBrandMark(
-      logoSize: 36,
-      wordSize: 24,
-      gap: 12,
+      logoSize: 48,
+      wordSize: 26,
+      gap: 14,
       horizontal: true,
-      asset: ngAyaMarkAsset,
-      roundedImage: true,
-      word: 'AYA',
     );
   }
   return null;
