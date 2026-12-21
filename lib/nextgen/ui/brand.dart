@@ -12,6 +12,10 @@ import 'widgets.dart';
 /// The black-on-white Ares mark (transparent background, black art).
 const ngBrandMarkAsset = 'assets/icon/ares_mark_black.png';
 
+/// The AYA mark used on the new-chat screen: a full-bleed illustration that
+/// is clipped to a rounded square instead of black art on a white tile.
+const ngAyaMarkAsset = 'assets/icon/aya_mark.png';
+
 /// Classic's ARES: Cinzel w700, letter spacing 6 at 22 px (0.27 em).
 const double ngBrandTracking = 6 / 22;
 
@@ -26,46 +30,81 @@ bool _dark(BuildContext context) =>
 /// The logo on its own white rounded tile. Dark themes get a silver hairline
 /// ring a few pixels outside the tile; light themes a hairline border.
 class NgBrandLogo extends StatelessWidget {
-  const NgBrandLogo({super.key, required this.size});
+  const NgBrandLogo({
+    super.key,
+    required this.size,
+    this.asset = ngBrandMarkAsset,
+    this.roundedImage = false,
+    this.semanticLabel = 'Ares',
+  });
 
   /// The white tile's side, in logical pixels.
   final double size;
 
+  /// Artwork to show. Defaults to the black-on-white Ares mark.
+  final String asset;
+
+  /// When true [asset] is a full-bleed illustration clipped to the tile's
+  /// rounded corners (no white tile or inner padding).
+  final bool roundedImage;
+
+  final String semanticLabel;
+
   @override
   Widget build(BuildContext context) {
     final dark = _dark(context);
-    final radius = size * 0.14; // 28 at 200
-    final tile = Container(
-      width: size,
-      height: size,
-      padding: EdgeInsets.all(size * 0.07),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(radius),
-        border: dark
-            ? null
-            : Border.all(color: const Color(0x2E0A0A1E), width: 1),
-        boxShadow: [
-          if (dark)
-            BoxShadow(
-              color: ngBrandSilver.last.withValues(alpha: 0.10),
-              blurRadius: size * 0.22,
-            )
-          else
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.07),
-              blurRadius: size * 0.12,
-              offset: Offset(0, size * 0.02),
-            ),
-        ],
-      ),
-      child: Image.asset(
-        ngBrandMarkAsset,
-        fit: BoxFit.contain,
-        filterQuality: FilterQuality.medium,
-        semanticLabel: 'Ares',
-      ),
-    );
+    final radius = size * (roundedImage ? 0.22 : 0.14); // 28 at 200
+    final shadow = [
+      if (dark)
+        BoxShadow(
+          color: ngBrandSilver.last.withValues(alpha: 0.10),
+          blurRadius: size * 0.22,
+        )
+      else
+        BoxShadow(
+          color: Colors.black.withValues(alpha: 0.07),
+          blurRadius: size * 0.12,
+          offset: Offset(0, size * 0.02),
+        ),
+    ];
+    final Widget tile;
+    if (roundedImage) {
+      tile = Container(
+        width: size,
+        height: size,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(radius),
+          boxShadow: shadow,
+        ),
+        child: Image.asset(
+          asset,
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.medium,
+          semanticLabel: semanticLabel,
+        ),
+      );
+    } else {
+      tile = Container(
+        width: size,
+        height: size,
+        padding: EdgeInsets.all(size * 0.07),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(radius),
+          border: dark
+              ? null
+              : Border.all(color: const Color(0x2E0A0A1E), width: 1),
+          boxShadow: shadow,
+        ),
+        child: Image.asset(
+          asset,
+          fit: BoxFit.contain,
+          filterQuality: FilterQuality.medium,
+          semanticLabel: semanticLabel,
+        ),
+      );
+    }
     if (!dark) return tile;
     final gap = math.max(3.0, size * 0.025);
     return Container(
@@ -84,10 +123,13 @@ class NgBrandLogo extends StatelessWidget {
 
 /// ARES in Classic's Cinzel, filled with a vertical silver gradient.
 class NgBrandWordmark extends StatelessWidget {
-  const NgBrandWordmark({super.key, required this.size});
+  const NgBrandWordmark({super.key, required this.size, this.text = 'ARES'});
 
   /// Font size in logical pixels.
   final double size;
+
+  /// Wordmark copy; the new-chat screen uses AYA.
+  final String text;
 
   @override
   Widget build(BuildContext context) {
@@ -109,7 +151,7 @@ class NgBrandWordmark extends StatelessWidget {
         ).createShader(rect),
         child: ExcludeSemantics(
           child: Text(
-            'ARES',
+            text,
             textScaler: TextScaler.noScaling,
             textAlign: TextAlign.center,
             style: TextStyle(
@@ -136,33 +178,38 @@ class NgBrandMark extends StatelessWidget {
     required this.wordSize,
     this.gap,
     this.horizontal = false,
+    this.asset = ngBrandMarkAsset,
+    this.roundedImage = false,
+    this.word = 'ARES',
   });
 
   final double logoSize;
   final double wordSize;
   final double? gap;
   final bool horizontal;
+  final String asset;
+  final bool roundedImage;
+  final String word;
 
   @override
   Widget build(BuildContext context) {
     final space = gap ?? logoSize * 0.13;
+    final logo = NgBrandLogo(
+      size: logoSize,
+      asset: asset,
+      roundedImage: roundedImage,
+      semanticLabel: word == 'ARES' ? 'Ares' : word,
+    );
+    final mark = NgBrandWordmark(size: wordSize, text: word);
     if (horizontal) {
       return Row(
         mainAxisSize: MainAxisSize.min,
-        children: [
-          NgBrandLogo(size: logoSize),
-          SizedBox(width: space),
-          NgBrandWordmark(size: wordSize),
-        ],
+        children: [logo, SizedBox(width: space), mark],
       );
     }
     return Column(
       mainAxisSize: MainAxisSize.min,
-      children: [
-        NgBrandLogo(size: logoSize),
-        SizedBox(height: space),
-        NgBrandWordmark(size: wordSize),
-      ],
+      children: [logo, SizedBox(height: space), mark],
     );
   }
 }
@@ -203,14 +250,21 @@ class NgSetupBrandHeader extends StatelessWidget {
 }
 
 /// The brand above a new chat's greeting, sized to the room it has: the
-/// stacked brand (logo 72, ARES 28) when there is space, a one-line lockup
+/// stacked brand (logo 72, AYA 28) when there is space, a one-line lockup
 /// when the keyboard is up, nothing when even that would push the greeting
 /// out of view. Never taller than the pane, so the composer stays put.
 Widget? ngNewChatBrand(double height, {double textScale = 1}) {
   // Reserve room for the sparkle, wrapping project greeting and body first.
   final greeting = 220.0 * textScale;
   if (height >= greeting + 165) {
-    return const NgBrandMark(logoSize: 72, wordSize: 28, gap: 12);
+    return const NgBrandMark(
+      logoSize: 72,
+      wordSize: 28,
+      gap: 12,
+      asset: ngAyaMarkAsset,
+      roundedImage: true,
+      word: 'AYA',
+    );
   }
   if (height >= greeting + 72) {
     return const NgBrandMark(
@@ -218,6 +272,9 @@ Widget? ngNewChatBrand(double height, {double textScale = 1}) {
       wordSize: 24,
       gap: 12,
       horizontal: true,
+      asset: ngAyaMarkAsset,
+      roundedImage: true,
+      word: 'AYA',
     );
   }
   return null;
